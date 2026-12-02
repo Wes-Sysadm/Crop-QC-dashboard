@@ -254,6 +254,36 @@ public sealed class RoomQualityProfileTests
         Assert.Equal((501m / 505m) * 50m, p.Sizes.Single(x => x.Size == 100).Percentage);
     }
 
+    [InventoryPostgresFact]
+    public async Task All_receipt_sample_types_contribute_sizes_but_field_and_storage_starch_stay_excluded()
+    {
+        await using var f = await Seed();
+        await using var db = f.CreateDbContext();
+        // Load existing samples so the fixture helper continues each receipt's sequence.
+        await db.QcSamples.LoadAsync();
+        var line = await db.SampleTypes.SingleAsync(x => x.Name == "Line QC Sample");
+        var door = await db.SampleTypes.SingleAsync(x => x.Name == "Door Sample");
+        var field = await db.SampleTypes.SingleAsync(x => x.Name == "Field Sample");
+        var four = await db.StarchScaleValues.FirstAsync(x => x.Value == 4m);
+        AddSample(db, 100000, line.Id, [125, 125], four.Id);
+        AddSample(db, 100000, door.Id, [100], four.Id);
+        AddSample(db, 100000, field.Id, [198], four.Id); // Even a malformed receipt-backed Field Sample stays isolated.
+        AddSample(db, 100000, field.Id, [216], four.Id);
+        db.QcSamples.Local.Last().ReceiptId = null;
+        await db.SaveChangesAsync();
+        var before = await f.Snapshot();
+        var p = Assert.Single((await Dashboard(db).GetHomeDashboardAsync(new(), default)).RoomSummaries).QualityProfile;
+        Assert.Equal(9, p.ValidSizeFruitCount);
+        Assert.Equal(5, p.SizeSampleCount);
+        Assert.Equal(2.75m, p.ReceivingStarch);
+        Assert.Equal(6, p.StarchReadingCount);
+        Assert.Equal(new[] { 80, 88, 100, 113, 125 }, p.Sizes.Select(x => x.Size));
+        Assert.Equal(1, p.Sizes.Single(x => x.Size == 100).MeasuredFruitCount);
+        Assert.Equal(5, p.Sizes.Single(x => x.Size == 125).MeasuredFruitCount);
+        Assert.Equal((100m / 7m + 100m) / 2m, p.Sizes[0].Percentage, 20);
+        Assert.Equal(before, await f.Snapshot());
+    }
+
     private static async Task<Fixture> Seed()
     {
         var f = await Fixture.Create(3);

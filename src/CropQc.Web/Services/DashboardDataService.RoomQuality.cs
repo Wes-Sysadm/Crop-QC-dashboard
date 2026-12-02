@@ -12,7 +12,7 @@ public sealed partial class DashboardDataService
     {
         if (targets.Count == 0) return new Dictionary<string, RoomQualityProfileViewModel>();
         var headers = await CanonicalQcFruitIdentity.FilterReceiptSamples(dbContext.QcSamples.AsNoTracking(), targets)
-            .Where(x => x.SampleType.Name == "Receiving Sample" || x.SampleType.Name == "Door Sample" || x.SampleType.Name == "Lot Sample")
+            .Where(x => x.SampleType.Name != "Field Sample")
             .Select(x => new DashboardQcSampleHeader(x.Id, x.Receipt!.GrowerLotId,
                 x.Receipt.GrowerNumber ?? x.Receipt.LotCode, x.Receipt.LotCode, x.Receipt.FruitProfileId,
                 x.Receipt.CropYear, x.Receipt.FruitProfile.VarietyCode, x.Receipt.FruitProfile.ProductionType,
