@@ -180,6 +180,15 @@ public sealed partial class DashboardDataService(
             .GroupBy(_ => 1)
             .Select(x => new { Loads = x.Count(), Bins = x.Sum(y => y.BinsLoaded) })
             .SingleOrDefaultAsync(cancellationToken);
+        var varietyOptions = dashboardLots.GroupBy(x => x.VarietyKey)
+            .Select(g => new RoomVarietyOption(g.Key, g.First().VarietyName)).ToList();
+        // Keep the applied filter visible even when the selected facility has no matching inventory.
+        if (!string.IsNullOrEmpty(normalizedRoomFilter.Variety)
+            && !varietyOptions.Any(x => x.Key.Equals(normalizedRoomFilter.Variety, StringComparison.OrdinalIgnoreCase)))
+        {
+            varietyOptions.Add(new RoomVarietyOption(normalizedRoomFilter.Variety,
+                $"{normalizedRoomFilter.Variety.Replace('_', ' ')} (selected)"));
+        }
         return new HomeDashboardViewModel
         {
             ActiveCropYear = activeCropYear,
@@ -195,7 +204,7 @@ public sealed partial class DashboardDataService(
                 normalizedRoomFilter.Facility),
             TodaySamples = todaySamples,
             RoomSummaryFilter = normalizedRoomFilter,
-            VarietyOptions = dashboardLots.GroupBy(x => x.VarietyKey).Select(g => new RoomVarietyOption(g.Key, g.First().VarietyName)).OrderBy(x => x.Name).ToList(),
+            VarietyOptions = varietyOptions.OrderBy(x => x.Name).ToList(),
             RoomSummaries = roomSummaries.Where(x => string.IsNullOrEmpty(normalizedRoomFilter.Variety)
                 || x.VarietyColorSegments.Any(v => v.VarietyKey.Equals(normalizedRoomFilter.Variety, StringComparison.OrdinalIgnoreCase))).ToList(),
             CanManageRoomSeals = RoomSealingService.CanManage(httpContextAccessor.HttpContext?.User ?? new ClaimsPrincipal()),

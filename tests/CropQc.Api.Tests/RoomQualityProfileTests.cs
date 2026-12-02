@@ -284,6 +284,26 @@ public sealed class RoomQualityProfileTests
         Assert.Equal(before, await f.Snapshot());
     }
 
+    [InventoryPostgresFact]
+    public async Task Selected_variety_remains_visible_when_the_facility_has_no_matching_inventory()
+    {
+        await using var f = await Seed();
+        await using var db = f.CreateDbContext();
+        var before = await f.Snapshot();
+        var service = Dashboard(db);
+        var all = await service.GetHomeDashboardAsync(new(), default);
+        var selected = Assert.Single(all.VarietyOptions).Key;
+        var emptyFacility = await service.GetHomeDashboardAsync(new() { Facility = "EBS", EbsLocation = "Evans", Variety = selected }, default);
+        Assert.Null(emptyFacility.DataWarning);
+        Assert.Empty(emptyFacility.RoomSummaries);
+        Assert.Equal(selected, emptyFacility.RoomSummaryFilter.Variety);
+        Assert.Contains(emptyFacility.VarietyOptions, x => x.Key == selected);
+        var returned = await service.GetHomeDashboardAsync(new() { Facility = "WP", Variety = selected }, default);
+        Assert.Equal(57, Assert.Single(returned.RoomSummaries).CurrentBinsCount);
+        Assert.Contains(returned.VarietyOptions, x => x.Key == selected);
+        Assert.Equal(before, await f.Snapshot());
+    }
+
     private static async Task<Fixture> Seed()
     {
         var f = await Fixture.Create(3);
