@@ -245,12 +245,19 @@
     {
       "id": "INV-004",
       "code": [
+        "src/CropQc.Web/Services/DashboardDataService.RoomQuality.cs",
         "src/CropQc.Shared/Inventory/InventoryAvailabilityResolver.cs",
         "src/CropQc.Shared/Inventory/InventoryCommands.cs",
         "src/CropQc.Data/Inventory/InventoryEvidenceLoader.RecordedCustody.cs",
         "src/CropQc.Shared/Inventory/InventoryRecordedCustodyReplay.cs"
       ],
       "tests": [
+        {
+          "type": "CropQc.Api.Tests.RoomQualityProfileTests",
+          "member": "All_samples_use_measured_fruit_counts_receiving_starch_and_valid_commercial_gaps_without_writes",
+          "kind": "postgres",
+          "required": false
+        },
         {
           "type": "CropQc.Api.Tests.InventoryRecordedCustodyReplayTests",
           "member": "Projection_quantity_or_identity_cannot_override_complete_recorded_custody",
@@ -925,9 +932,22 @@
     {
       "id": "QC-001",
       "code": [
+        "src/CropQc.Web/Services/DashboardDataService.RoomQuality.cs",
         "src/CropQc.Web/Services/CanonicalQcFruitIdentity.cs"
       ],
       "tests": [
+        {
+          "type": "CropQc.Api.Tests.RoomQualityProfileTests",
+          "member": "Partial_and_cross_facility_transfers_reweight_current_rooms_without_duplicating_samples",
+          "kind": "postgres",
+          "required": false
+        },
+        {
+          "type": "CropQc.Api.Tests.RoomQualityProfileTests",
+          "member": "Missing_receiving_readings_do_not_use_storage_starch_or_hide_current_inventory",
+          "kind": "postgres",
+          "required": false
+        },
         {
           "type": "CropQc.Api.Tests.CanonicalQcTransferTests",
           "member": "ReceivingQc_FollowsPartialAndChainedTransfers_AndReversalWithoutDuplication",
@@ -935,7 +955,7 @@
           "required": false
         }
       ],
-      "gap": "Not rerun for governance-only change. Per-fruit partial-save coverage remains in existing QC suites; this one identity test is not whole-domain certification."
+      "gap": "RoomQualityProfileTests runs in the required contracts job's focused room-quality step (not duplicated in the generic required-test selection). It proves read-only aggregation, receiving baseline and transfer attribution; per-fruit edit/partial-save coverage remains in existing QC suites and is not whole-domain certification."
     },
     {
       "id": "FIELD-001",

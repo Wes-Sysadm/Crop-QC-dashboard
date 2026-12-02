@@ -14,6 +14,7 @@ public sealed class HomeDashboardViewModel
     public IReadOnlyList<SampleListItemViewModel> TodaySamples { get; set; } = [];
     public IReadOnlyList<RoomSummaryItemViewModel> RoomSummaries { get; set; } = [];
     public RoomSummaryFilterForm RoomSummaryFilter { get; set; } = new();
+    public IReadOnlyList<RoomVarietyOption> VarietyOptions { get; set; } = [];
     public IReadOnlyList<string> FacilityOptions { get; set; } = ["All", "MCD", "WP", "EBS", "DH"];
     public IReadOnlyList<string> EbsLocationOptions { get; set; } = ["All EBS", "Evans", "Lamb", "BM"];
     public IReadOnlyList<StorageFacilitySummaryViewModel> StorageByFacility { get; set; } = [];
@@ -24,13 +25,17 @@ public sealed class HomeDashboardViewModel
 
 public sealed class RoomSummaryFilterForm
 {
+    public string Variety { get; set; } = "";
     public string Facility { get; set; } = "All";
     public string EbsLocation { get; set; } = "All EBS";
     public string RoomStatus { get; set; } = "WithFruit";
 }
 
+public sealed record RoomVarietyOption(string Key, string Name);
+
 public sealed class RoomSummaryItemViewModel
 {
+    public RoomQualityProfileViewModel QualityProfile { get; set; } = new();
     public int RoomId { get; set; }
     public string Warehouse { get; set; } = "";
     public string Facility { get; set; } = "";
@@ -116,6 +121,7 @@ public sealed class RoomVarietyColorSegmentViewModel
 
 public sealed class RoomDetailViewModel
 {
+    public RoomSummaryFilterForm DashboardFilter { get; set; } = new();
     public IReadOnlyList<long> UnverifiedTransferAssignments { get; set; } = [];
     public bool CanonicalInventoryEnabled { get; set; }
     public string? DataWarning { get; set; }
@@ -418,6 +424,7 @@ public sealed class RoomsPageViewModel
 
 public sealed class RoomLotSummaryViewModel
 {
+    public RoomQualityProfileViewModel QualityProfile { get; set; } = new();
     public string InventoryKey { get; set; } = "";
     public long? ReceiptId { get; set; }
     public long? InventoryAdjustmentId { get; set; }

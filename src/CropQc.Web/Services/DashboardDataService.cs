@@ -195,7 +195,9 @@ public sealed partial class DashboardDataService(
                 normalizedRoomFilter.Facility),
             TodaySamples = todaySamples,
             RoomSummaryFilter = normalizedRoomFilter,
-            RoomSummaries = roomSummaries,
+            VarietyOptions = dashboardLots.GroupBy(x => x.VarietyKey).Select(g => new RoomVarietyOption(g.Key, g.First().VarietyName)).OrderBy(x => x.Name).ToList(),
+            RoomSummaries = roomSummaries.Where(x => string.IsNullOrEmpty(normalizedRoomFilter.Variety)
+                || x.VarietyColorSegments.Any(v => v.VarietyKey.Equals(normalizedRoomFilter.Variety, StringComparison.OrdinalIgnoreCase))).ToList(),
             CanManageRoomSeals = RoomSealingService.CanManage(httpContextAccessor.HttpContext?.User ?? new ClaimsPrincipal()),
             InTransitTransferLoads = inTransit?.Loads ?? 0,
             InTransitTransferBins = inTransit?.Bins ?? 0,
@@ -482,6 +484,13 @@ public sealed partial class DashboardDataService(
             var transferDestinations = await BuildRoomTransferDestinationsAsync(roomId, cancellationToken);
             var sampleDistributions = await BuildRoomProjectionSampleDataAsync(activeLots, cancellationToken);
             await DecorateCurrentRoomLotsAsync(activeLots, sampleDistributions, cancellationToken);
+            var qualityProfiles = await LoadRoomQualityProfilesAsync(activeLots.Select(RoomLotQcIdentity)
+                .Where(x => x is not null).Select(x => x!).DistinctBy(x => x.LookupKey).ToList(), cancellationToken);
+            foreach (var lot in activeLots)
+            {
+                var key = RoomLotQcIdentity(lot)?.LookupKey ?? lot.InventoryKey;
+                lot.QualityProfile = RoomQualityProfileMath.Combine([(key, lot.CurrentBins, qualityProfiles.GetValueOrDefault(key))]);
+            }
             var likelySourceReceipts = await DecorateReceiptProvenanceAsync(activeLots, cancellationToken);
             var currentGrowers = BuildRoomGrowerSummaries(activeLots);
             var canManage = await HasAccessAsync(ApplicationAreas.RoomTransactions, PageAccessLevel.Edit, cancellationToken);
@@ -4264,6 +4273,7 @@ public sealed partial class DashboardDataService(
             };
         }).ToList();
 
+        await AttachRoomQualityAsync(summaries, colorLots, cancellationToken);
         return roomId is not null ? summaries : ApplyRoomStatusFilter(summaries, filter.RoomStatus);
     }
 
@@ -4273,16 +4283,11 @@ public sealed partial class DashboardDataService(
         CancellationToken cancellationToken)
     {
         var occupiedLots = currentLots.Where(x => x.CurrentBins > 0).ToList();
-        if (occupiedLots.Count == 0)
-        {
-            return [];
-        }
-
         var occupiedRoomIds = occupiedLots.Select(x => x.RoomId).Distinct().ToList();
         var rooms = await dbContext.Rooms.AsNoTracking()
             .Include(x => x.Warehouse)
             .Include(x => x.SealedByUser)
-            .Where(x => x.IsActive && occupiedRoomIds.Contains(x.Id))
+            .Where(x => x.IsActive && (roomSummaryFilter.RoomStatus != "WithFruit" || occupiedRoomIds.Contains(x.Id)))
             .ToListAsync(cancellationToken);
 
         rooms = rooms
@@ -4301,7 +4306,7 @@ public sealed partial class DashboardDataService(
         var today = BusinessTime.NowPacific;
         var sealStateAt = BusinessTime.UtcNow;
 
-        return rooms.Select(room =>
+        var summaries = rooms.Select(room =>
             {
                 var roomLots = occupiedLots.Where(x => x.RoomId == room.Id).ToList();
                 var currentBins = roomLots.Sum(x => x.CurrentBins);
@@ -4388,12 +4393,13 @@ public sealed partial class DashboardDataService(
                     WeakestLotReason = attention.Indicator
                 };
             })
-            .Where(x => (x.CurrentBinsCount ?? 0) > 0)
             .OrderBy(x => x.AttentionSort)
             .ThenByDescending(x => x.QcMissingBins == 0 ? 0m : x.QcMissingBins / (decimal)(x.CurrentBinsCount ?? 1))
             .ThenBy(x => x.LastSampleDate ?? DateTimeOffset.MinValue)
             .ThenBy(x => x.RoomCode)
             .ToList();
+        await AttachRoomQualityAsync(summaries, occupiedLots, cancellationToken);
+        return ApplyRoomStatusFilter(summaries, roomSummaryFilter.RoomStatus);
     }
 
     private async Task<IReadOnlyList<DashboardInventorySnapshot>> BuildDashboardCurrentInventorySnapshotsAsync(int? roomId, CancellationToken cancellationToken)
@@ -7256,6 +7262,7 @@ public sealed partial class DashboardDataService(
 
         return new RoomSummaryFilterForm
         {
+            Variety = filter?.Variety?.Trim() ?? "",
             Facility = facility,
             EbsLocation = ebsLocation.Equals("All EBS", StringComparison.OrdinalIgnoreCase) ? "All EBS" : ebsLocation,
             RoomStatus = roomStatus.Equals("Empty", StringComparison.OrdinalIgnoreCase) ? "Empty" : roomStatus.Equals("All", StringComparison.OrdinalIgnoreCase) ? "All" : "WithFruit"
