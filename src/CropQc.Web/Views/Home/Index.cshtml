@@ -50,6 +50,22 @@
             </select>
         </label>
     }
+    <label class="field">Variety
+        <select name="Variety">
+            <option value="">All Varieties</option>
+            @foreach (var variety in Model.VarietyOptions)
+            {
+                <option value="@variety.Key" selected="@IsSelected(Model.RoomSummaryFilter.Variety, variety.Key)">@variety.Name</option>
+            }
+        </select>
+    </label>
+    <label class="field">Room status
+        <select name="RoomStatus">
+            <option value="WithFruit" selected="@IsSelected(Model.RoomSummaryFilter.RoomStatus, "WithFruit")">With fruit</option>
+            <option value="Empty" selected="@IsSelected(Model.RoomSummaryFilter.RoomStatus, "Empty")">Empty</option>
+            <option value="All" selected="@IsSelected(Model.RoomSummaryFilter.RoomStatus, "All")">All rooms</option>
+        </select>
+    </label>
     <button type="submit">Apply</button>
     <a class="button secondary-button" href="/GrowerLots/Current?Facility=@Model.RoomSummaryFilter.Facility">View grower lots</a>
 </form>
@@ -87,11 +103,11 @@ else
                 <div class="room-card-grid">
                 @foreach (var room in locationGroup.OrderBy(x => x.AttentionSort).ThenByDescending(x => x.QcMissingBins == 0 ? 0m : x.QcMissingBins / (decimal)(x.CurrentBinsCount ?? 1)).ThenBy(x => x.LastSampleDate ?? DateTimeOffset.MinValue).ThenBy(x => x.RoomCode))
                 {
-                    <a class="room-card @RoomStatusClass(room.Status) variety-colored @(room.IsMajorityOrganic ? "majority-organic" : "") @(room.IsSealed ? "sealed-room" : room.IsSealScheduled ? "scheduled-seal-room" : "")" href="/Dashboard/Rooms/@room.RoomId?Facility=@room.Facility" style="--room-variety-bg: @BuildVarietyBandBackground(room.VarietyColorSegments)">
+                    <article class="room-card @RoomStatusClass(room.Status) variety-colored @(room.IsMajorityOrganic ? "majority-organic" : "") @(room.IsSealed ? "sealed-room" : room.IsSealScheduled ? "scheduled-seal-room" : "")" style="--room-variety-bg: @BuildVarietyBandBackground(room.VarietyColorSegments)">
                         <div class="room-card-content">
                             <div class="room-card-header">
                                 <div>
-                                    <h3>@room.Warehouse / @room.RoomCode</h3>
+                                    <h3><a href="@Url.Action("Room", "Home", new { roomId = room.RoomId, Model.RoomSummaryFilter.Facility, Model.RoomSummaryFilter.EbsLocation, Model.RoomSummaryFilter.RoomStatus, Model.RoomSummaryFilter.Variety })">@room.Warehouse / @room.RoomCode</a></h3>
                                     <p>@room.RoomName</p>
                                 </div>
                                 <span class="status @RoomStatusClass(room.Status)">@room.Status</span>
@@ -118,7 +134,7 @@ else
                             <dl class="room-metrics room-qc-metrics">
                                 <div>
                                     <dt>Receiving starch</dt>
-                                    <dd>@Format(room.AverageStarch)</dd>
+                                    <dd>@(room.AverageStarch?.ToString("0.##") ?? "No sample data")</dd>
                                     <small>@Coverage(room.ReceivingStarchRepresentedBins, room.CurrentBinsCount ?? 0)</small>
                                 </div>
                                 <div>
@@ -176,8 +192,13 @@ else
                                 }
                                 </ul>
                             }
+                            <details class="room-quality-expander">
+                                <summary>Expand size and starch profile</summary>
+                                @await Html.PartialAsync("_RoomQualityProfile", room.QualityProfile)
+                            </details>
+                            <a class="button secondary-button" href="@Url.Action("Room", "Home", new { roomId = room.RoomId, Model.RoomSummaryFilter.Facility, Model.RoomSummaryFilter.EbsLocation, Model.RoomSummaryFilter.RoomStatus, Model.RoomSummaryFilter.Variety })">Open full room details</a>
                         </div>
-                    </a>
+                    </article>
                 }
             </div>
             }

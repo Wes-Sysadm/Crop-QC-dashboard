@@ -1,0 +1,45 @@
+@model RoomQualityProfileViewModel
+@using System.Globalization
+<section class="room-quality-profile" aria-label="Size and receiving starch profile">
+    <dl class="room-metrics">
+        <div><dt>Receiving starch average</dt><dd>@(Model.ReceivingStarch?.ToString("0.##") ?? "No sample data")</dd><small>@Model.StarchRepresentedBins of @Model.CurrentBins current bins represented; @Model.StarchMissingBins bins without receiving starch. @Model.StarchReadingCount valid receiving readings.</small></div>
+        <div><dt>Size sample coverage</dt><dd>@Model.SizeRepresentedBins of @Model.CurrentBins current bins</dd><small>@Model.SizeMissingBins bins without size data. @Model.ValidSizeFruitCount valid size measurements from @Model.SizeSampleCount samples; @Model.EnteredFruitCount entered fruit readings.</small></div>
+    </dl>
+    <p class="muted">QC profiles follow grower-lot identity and are weighted by current room bins. This is statistical attribution, not proof that transferred bins were sampled. Size percentages describe represented fruit, not exact fruit counts in storage.</p>
+    @if (Model.Sizes.Count == 0)
+    {
+        <p class="notice">No sample data</p>
+    }
+    else
+    {
+        <figure class="quality-size-figure">
+            <figcaption>Commercial box-size distribution — percentage of represented fruit (0–100%)</figcaption>
+            <div class="quality-chart-scroll" tabindex="0" role="region" aria-label="Commercial box-size chart, scroll horizontally if needed">
+                <div class="size-chart quality-size-chart" style="grid-template-columns: repeat(@Model.Sizes.Count, minmax(44px, 1fr))" aria-hidden="true">
+                    @foreach (var point in Model.Sizes)
+                    {
+                        <div class="size-chart-column">
+                            <span class="size-bar-value">@point.Percentage.ToString("0.##")%</span>
+                            <span class="quality-bar-track"><span class="size-bar" style="height: @((point.Percentage * 1.2m).ToString("0.####", CultureInfo.InvariantCulture))px"></span></span>
+                            <span class="size-label">@point.Size</span>
+                        </div>
+                    }
+                </div>
+            </div>
+            <p class="muted">Commercial box count (ascending)</p>
+        </figure>
+        <div class="table-wrap">
+            <table class="quality-size-table">
+                <caption>Size profile — the same percentages as the chart</caption>
+                <thead><tr><th scope="col">Commercial box size</th><th scope="col">Percentage</th><th scope="col">Measured fruit evidence</th></tr></thead>
+                <tbody>
+                @foreach (var point in Model.Sizes)
+                {
+                    <tr><th scope="row">@point.Size</th><td>@point.Percentage.ToString("0.##")%</td><td>@point.MeasuredFruitCount</td></tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <p class="muted">Evidence counts are observed fruit measurements. Room percentages use bin weights, so they may differ from the proportions of these counts. Missing sizes are excluded; zero categories mean no recorded measurements in that valid commercial class.</p>
+    }
+</section>

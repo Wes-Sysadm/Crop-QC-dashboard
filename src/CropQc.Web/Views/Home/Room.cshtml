@@ -7,6 +7,7 @@
 }
 
 <h1>Room Summary</h1>
+<p><a href="@Url.Action("Index", "Home", new { Model.DashboardFilter.Facility, Model.DashboardFilter.EbsLocation, Model.DashboardFilter.RoomStatus, Model.DashboardFilter.Variety })">Back to filtered room summary</a></p>
 @if (Model.UnverifiedTransferAssignments.Count > 0)
 {
     <p class="notice warning">This room's movement history includes unverified source assignments. Review the correction and subsequent activity; these records are not physical counts.
@@ -74,14 +75,16 @@
         <dl class="room-metrics room-qc-metrics combined-qc-grid">
             <div><dt>Weighted receiving pressure</dt><dd>@FormatLbs(Model.Summary.AveragePressureLbs)</dd><small>@Coverage(Model.Summary.ReceivingPressureRepresentedBins, Model.Summary.CurrentBinsCount ?? 0)</small></div>
             <div><dt>Weighted latest pressure</dt><dd>@FormatLbs(Model.Summary.LatestPressureLbs)</dd><small>@Coverage(Model.Summary.LatestPressureRepresentedBins, Model.Summary.CurrentBinsCount ?? 0)</small></div>
-            <div><dt>Weighted starch</dt><dd>@Format(Model.Summary.AverageStarch)</dd><small>@Coverage(Model.Summary.ReceivingStarchRepresentedBins, Model.Summary.CurrentBinsCount ?? 0)</small></div>
+            <div><dt>Weighted receiving starch</dt><dd>@(Model.Summary.AverageStarch?.ToString("0.##") ?? "No sample data")</dd><small>@Coverage(Model.Summary.ReceivingStarchRepresentedBins, Model.Summary.CurrentBinsCount ?? 0)</small></div>
             <div><dt>30-day pressure change</dt><dd>@FormatChange(Model.Summary.MonthOverMonthPressureChangeLbs)</dd><small>@Coverage(Model.Summary.PressureChangeRepresentedBins, Model.Summary.CurrentBinsCount ?? 0)</small></div>
             <div><dt>Pressure standard deviation</dt><dd>@FormatLbs(Model.Summary.PressureStdDevLbs)</dd><small>@Coverage(Model.Summary.PressureStandardDeviationRepresentedBins, Model.Summary.CurrentBinsCount ?? 0)</small></div>
             <div><dt>Latest applicable sample</dt><dd>@BusinessTime.FormatPacific(Model.Summary.LatestPressureDate ?? Model.Summary.LastSampleDate, empty: "Unavailable")</dd></div>
             <div><dt>Defect summary</dt><dd>@(string.IsNullOrWhiteSpace(Model.Summary.DefectSummary) ? "Unavailable" : Model.Summary.DefectSummary)</dd></div>
             <div><dt>Grade coverage</dt><dd>@Coverage(Model.BaselineProjection.GradeRepresentedBins, Model.Summary.CurrentBinsCount ?? 0)</dd></div>
-            <div><dt>Size coverage</dt><dd>@Coverage(Model.BaselineProjection.SizeRepresentedBins, Model.Summary.CurrentBinsCount ?? 0)</dd></div>
+            <div><dt>Size coverage</dt><dd>@Coverage(Model.Summary.QualityProfile.SizeRepresentedBins, Model.Summary.CurrentBinsCount ?? 0)</dd></div>
         </dl>
+        <h3>Room size and receiving starch profile</h3>
+        @await Html.PartialAsync("_RoomQualityProfile", Model.Summary.QualityProfile)
         <h3>Current variety composition</h3>
         <div class="variety-legend room-detail-varieties">
             @foreach (var segment in Model.Summary.VarietyColorSegments)
@@ -341,7 +344,7 @@
                 </summary>
                 <dl class="room-metrics">
                     <div><dt>Weighted pressure</dt><dd>@FormatLbs(grower.WeightedPressureLbs)</dd><small>@Coverage(grower.PressureRepresentedBins, grower.CurrentBins)</small></div>
-                    <div><dt>Weighted starch</dt><dd>@Format(grower.WeightedStarch)</dd><small>@Coverage(grower.StarchRepresentedBins, grower.CurrentBins)</small></div>
+                    <div><dt>Weighted latest / storage starch</dt><dd>@Format(grower.WeightedStarch)</dd><small>@Coverage(grower.StarchRepresentedBins, grower.CurrentBins)</small></div>
                 </dl>
                 <div class="variety-legend">
                 @foreach (var variety in grower.Varieties)
@@ -360,11 +363,13 @@
                             <dt>Receiving date</dt><dd>@BusinessTime.FormatPacific(lot.FirstReceivedAt, empty: "Unavailable")</dd>
                             <dt>Latest QC</dt><dd>@BusinessTime.FormatPacific(lot.LastSampleDate, empty: "Unavailable")</dd>
                             <dt>Receiving/latest pressure</dt><dd>@FormatLbs(lot.AveragePressureLbs)</dd>
-                            <dt>Starch</dt><dd>@Format(lot.AverageStarch)</dd>
+                            <dt>Latest / storage starch</dt><dd>@Format(lot.AverageStarch)</dd>
                             <dt>Grade</dt><dd>@lot.GradeSummary</dd>
-                            <dt>Size</dt><dd>@lot.SizeSummary</dd>
+                            <dt>Latest sample size</dt><dd>@lot.SizeSummary</dd>
                             <dt>Defects</dt><dd>@lot.DefectSummary</dd>
                         </dl>
+                        <h4>Lot size and receiving starch profile</h4>
+                        @await Html.PartialAsync("_RoomQualityProfile", lot.QualityProfile)
                         <div class="action-bar">
                             @foreach (var receipt in lot.ReceiptEvidence.Take(4)) { <a class="button secondary-button" href="/Receipts/@receipt.ReceiptId">Receipt @receipt.DisplayReceiptId (@receipt.EvidenceType)</a> }
                             @if (lot.ReceiptEvidenceCount > 4) { <span class="station-code">+ @(lot.ReceiptEvidenceCount - 4) more receipt evidence</span> }

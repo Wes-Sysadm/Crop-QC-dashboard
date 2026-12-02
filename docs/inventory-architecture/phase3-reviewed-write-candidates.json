@@ -368,8 +368,8 @@
   {
     "Path": "src/CropQc.Web/Services/DashboardDataService.cs",
     "Classification": "Legacy OFF branch with canonical dispatcher",
-    "Reason": "Reviewed all-active-facility destination selector and read-only assignment advisory. Existing canonical dispatch and fenced legacy OFF writes remain unchanged; no new physical writer.",
-    "Sha256": "AC6D1614C21A707A18425E471510C4F728DA762769F09EFC83BF70A4CA7B7729"
+    "Reason": "Reviewed room variety/status filtering, retention of the applied variety option across empty facility results, and attachment of derived size/receiving-starch profiles to existing current inventory readers. Changes only construct view models and perform batched QC reads; existing canonical dispatch, destination selectors and fenced legacy OFF writes remain unchanged. No new physical writer or movement authorization.",
+    "Sha256": "336E08DEC28C082FC2D8DA3F57EDDC9ADF50157828012901C9211FBC34D05E00"
   },
   {
     "Path": "src/CropQc.Web/Services/DatabaseStartupDiagnostics.cs",

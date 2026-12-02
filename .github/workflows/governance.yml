@@ -71,6 +71,14 @@ jobs:
           --filter 'FullyQualifiedName~InventoryTransferAntiforgeryHttpTests|FullyQualifiedName~ReceiptCustodyHttpTests|FullyQualifiedName~TruckReceiptHttpTests'
           --results-directory artifacts/governance/transfer-security
           --logger 'trx;LogFileName=transfer-security.trx'
+      - name: Room quality analytics PostgreSQL contracts
+        run: >-
+          dotnet test tests/CropQc.Api.Tests/CropQc.Api.Tests.csproj
+          --configuration Release --no-build
+          --settings tests/CropQc.Api.Tests/canonical-postgres.runsettings
+          --filter 'FullyQualifiedName~RoomQualityProfileTests|FullyQualifiedName~RoomSummaryDepletionTests|FullyQualifiedName~DashboardOperationalQcStatsTests|FullyQualifiedName~DashboardSummaryPerformanceDatasetTests'
+          --results-directory artifacts/governance/room-quality
+          --logger 'trx;LogFileName=room-quality.trx'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -60,8 +60,12 @@ public sealed class HomeController(
     [HttpGet("/Dashboard/Rooms/{roomId:int}")]
     [HttpGet("/Rooms/{roomId:int}")]
     [Authorize(Policy = AccessPolicyNames.RoomsView)]
-    public async Task<IActionResult> Room(int roomId, CancellationToken cancellationToken) =>
-        View(await dataService.GetRoomDetailAsync(roomId, cancellationToken));
+    public async Task<IActionResult> Room(int roomId, CancellationToken cancellationToken, [FromQuery] RoomSummaryFilterForm? roomSummaryFilter = null)
+    {
+        var model = await dataService.GetRoomDetailAsync(roomId, cancellationToken);
+        model.DashboardFilter = roomSummaryFilter ?? new();
+        return View(model);
+    }
 
     [HttpPost("/Dashboard/Rooms/{roomId:int}/Projection")]
     [HttpPost("/Rooms/{roomId:int}/Projection")]

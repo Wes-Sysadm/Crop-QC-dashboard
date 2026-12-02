@@ -471,6 +471,18 @@ button.chip:hover, button.chip:focus { background: #eaf2f8; border-color: #235a9
     color: #334155;
 }
 
+.room-quality-expander { min-width: 0; border-top: 1px solid #d9e1e8; padding-top: 12px; }
+.room-quality-expander > summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
+.room-quality-expander > summary:focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }
+.room-quality-profile { min-width: 0; margin-top: 12px; }
+.quality-size-figure { margin: 12px 0; }
+.quality-chart-scroll { overflow-x: auto; }
+.quality-size-chart { border-bottom: 1px solid #94a3b8; }
+.quality-size-chart .size-bar-value { display: block; }
+.quality-bar-track { height: 120px; width: 100%; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid #64748b; background: repeating-linear-gradient(to top, transparent 0, transparent 29px, #e2e8f0 30px); }
+.quality-bar-track .size-bar { min-height: 0; }
+.quality-size-table caption { text-align: left; font-weight: 600; padding: 8px 0; }
+
 .grade-summary {
     display: grid;
     gap: 10px;

@@ -16,14 +16,14 @@ public sealed class RoomSummaryDepletionTests
         Assert.Contains("BuildDashboardCurrentInventorySnapshotsAsync", service);
         Assert.Contains("BuildDashboardRoomSummariesAsync", service);
         Assert.Contains(".Where(x => x.CurrentBins > 0)", service);
-        Assert.Contains(".Where(x => (x.CurrentBinsCount ?? 0) > 0)", service);
+        Assert.Contains("ApplyRoomStatusFilter(summaries, roomSummaryFilter.RoomStatus)", service);
         Assert.Contains("Room Summary", view);
         Assert.Contains("Model.RoomSummaries", view);
-        Assert.Contains("/Dashboard/Rooms/@room.RoomId", view);
+        Assert.Contains("roomId = room.RoomId", view);
         Assert.Contains("Current bins", view);
         Assert.DoesNotContain("Fruit rows", view);
         Assert.DoesNotContain("Empty rooms", view);
-        Assert.DoesNotContain("All rooms", view);
+        Assert.Contains("All rooms", view);
     }
 
     [Fact]
