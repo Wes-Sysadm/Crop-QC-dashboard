@@ -21,7 +21,7 @@ The shared chart and accessible table use the same calculated points. Native det
 
 ## Architecture and scope
 
-`DashboardDataService.RoomQuality.cs` performs one sample-header query and one grouped fruit-reading query per batch, not a query per room or lot. It deliberately avoids the capped latest-sample candidate loader: old valid measurements still contribute. Room details use bounded batches for the room aggregate and current lot profiles. No persistent analytics tables, synchronization jobs, cache, new inventory origin or writer are introduced.
+`DashboardDataService.RoomQuality.cs` performs one sample-header query and one grouped fruit-reading query per batch, not a query per room or lot. It deliberately avoids the capped latest-sample candidate loader: old valid measurements still contribute. Room details use bounded batches for the room aggregate and current lot profiles. No persistent analytics tables, synchronization jobs, cache, new inventory origin or writer are introduced. The existing dashboard service's reviewed-source fingerprint is refreshed after reviewing its read-only diff; its writer classification and all physical command paths remain unchanged.
 
 Current inventory readers already account for receiving, transfers, corrections, runs, reversals and losses. These analytics recalculate from their output on each request. An empty room has no current QC profile even when historical samples remain accessible elsewhere. No sample, ledger, custody, treatment, audit or transaction history is rewritten.
 
