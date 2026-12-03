@@ -6,7 +6,7 @@ public sealed class DashboardOperationalQcStatsTests
     public void DashboardCardsExposeOperationalQcStatistics()
     {
         var model = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Models", "DashboardViewModels.cs"));
-        var view = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Views", "Home", "Index.cshtml"));
+        var view = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Views", "Shared", "_RoomCard.cshtml"));
 
         Assert.Contains("RoomCapacityBins", model);
         Assert.Contains("PercentFull", model);

@@ -76,7 +76,7 @@ else
     <div class="storage-grower-grid">
     @foreach (var grower in Model.Growers)
     {
-        <details class="storage-grower-card" open="@(Model.Growers.Count <= 4 ? "open" : null)">
+        <details class="storage-grower-card" data-expansion-key="storage-grower-@grower.ExpansionKey" open="@(Model.Growers.Count <= 4 ? "open" : null)">
             <summary>
                 <span><strong>Grower @grower.GrowerNumber — @grower.GrowerName</strong></span>
                 <span>@grower.CurrentBins.ToString("N0") bins · @grower.CurrentLotCount lots in @grower.CurrentRoomCount rooms</span>

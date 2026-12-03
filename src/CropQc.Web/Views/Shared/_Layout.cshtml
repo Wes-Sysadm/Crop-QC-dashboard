@@ -38,7 +38,7 @@
         </div>
     }
     <header class="topbar" data-site-header>
-        <a class="brand" asp-controller="Home" asp-action="Index" asp-route-facility="@facilityRouteValue">
+        <a class="brand" href="@(siteNavigation.Categories.SelectMany(x => x.Items).FirstOrDefault(x => x.Key == "dashboard-home")?.Url ?? Url.Action("Index", "Home", new { Facility = facilityRouteValue }))">
             <span class="brand-full">Crop QC Dashboard</span>
             <span class="brand-mobile">Crop QC</span>
         </a>
@@ -179,7 +179,10 @@
             }
 
             function reloadPage() {
-                sessionStorage.setItem("cropqc-refresh-scroll", String(window.scrollY));
+                try {
+                    window.CropQcExpansionState?.capture(document, sessionStorage, window.location.href);
+                    sessionStorage.setItem("cropqc-refresh-scroll", String(window.scrollY));
+                } catch { /* Disabled browser storage must not prevent fresh content. */ }
                 window.location.reload();
             }
 
@@ -251,6 +254,7 @@
             }
         })();
     </script>
+    <script src="~/js/expansion-state.js" asp-append-version="true"></script>
     <script src="~/js/photo-orientation.js" asp-append-version="true"></script>
 </body>
 </html>

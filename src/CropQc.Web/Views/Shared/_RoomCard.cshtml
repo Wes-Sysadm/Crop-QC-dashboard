@@ -1,0 +1,164 @@
+@model RoomCardViewModel
+@using System.Globalization
+@{
+    var canExportRooms = Model.CanViewRooms;
+    var isEmpty = (Model.Room.CurrentBinsCount ?? 0) == 0 && Model.Room.CurrentLotsCount == 0;
+}
+@{ var room = Model.Room; }
+                    <article data-room-id="@room.RoomId" class="room-card @RoomStatusClass(room.Status) variety-colored @(room.IsMajorityOrganic ? "majority-organic" : "") @(room.IsSealed ? "sealed-room" : room.IsSealScheduled ? "scheduled-seal-room" : "")" style="--room-variety-bg: @BuildVarietyBandBackground(room.VarietyColorSegments)">
+                        <div class="room-card-content">
+                            <div class="room-card-header">
+                                <div>
+                                    <p class="room-location">@room.Facility@(string.IsNullOrWhiteSpace(room.LocationGroup) ? "" : $" · {room.LocationGroup}")</p>
+                                    <h3><a href="@Url.Action("Room", "Home", new { roomId = room.RoomId, Model.Listing.Filter.Facility, Model.Listing.Filter.EbsLocation, Model.Listing.Filter.RoomStatus, Model.Listing.Filter.Variety, RoomListing = Model.Listing.ListingAction })">@room.Warehouse / @room.RoomCode</a></h3>
+                                    <p>@room.RoomName</p>
+                                </div>
+                                <span class="status @RoomStatusClass(isEmpty ? "Empty" : room.Status)">@(isEmpty ? "Empty" : room.Status)</span>
+                            </div>
+                            <p><span class="status @(room.IsSealed ? "review" : room.IsSealScheduled ? "pending" : "ready")">@(room.IsSealed ? "SEALED" : room.IsSealScheduled ? "SCHEDULED TO SEAL" : "UNSEALED")</span>@if (room.IsSealed) { <span class="muted"> Sealed since @BusinessTime.FormatPacific(room.SealedAt) by @(room.SealedBy ?? "unknown user")</span> } else if (room.IsSealScheduled) { <span class="muted"> Scheduled @BusinessTime.FormatPacific(room.SealedAt) by @(room.SealedBy ?? "unknown user")</span> }</p>
+                            <dl class="room-metrics">
+                                <div>
+                                    <dt>Current bins / capacity</dt>
+                                    <dd>@FormatBins(room.CurrentBinsCount ?? 0) / @(room.IsCapacityConfigured ? FormatBins(room.RoomCapacityBins) : "Not configured")</dd>
+                                </div>
+                                <div>
+                                    <dt>Room fill</dt>
+                                    <dd>
+                                        @(room.PercentFull is null ? "Capacity not configured" : $"{room.PercentFull:0.#}% full")
+                                        @if (room.IsOverCapacity)
+                                        {
+                                            <span class="metric-warning">Over capacity</span>
+                                        }
+                                    </dd>
+                                </div>
+                                <div><dt>Last inventory activity</dt><dd>@BusinessTime.FormatPacific(room.LastActivityAt, empty: "No activity")</dd></div>
+                                <div><dt>Current grower lots</dt><dd>@room.CurrentLotsCount</dd></div>
+                                <div><dt>QC coverage</dt><dd>@room.QcRepresentedBins / @(room.CurrentBinsCount ?? 0) bins (@room.QcCoveragePercent.ToString("0.#")%)</dd></div>
+                            </dl>
+                            <dl class="room-metrics room-qc-metrics">
+                                <div>
+                                    <dt>Receiving starch</dt>
+                                    <dd>@(room.AverageStarch?.ToString("0.##") ?? "No sample data")</dd>
+                                    <small>@Coverage(room.ReceivingStarchRepresentedBins, room.CurrentBinsCount ?? 0)</small>
+                                </div>
+                                <div>
+                                    <dt>Receiving pressure</dt>
+                                    <dd>@FormatLbs(room.AveragePressureLbs)</dd>
+                                    <small>@Coverage(room.ReceivingPressureRepresentedBins, room.CurrentBinsCount ?? 0)</small>
+                                </div>
+                                <div>
+                                    <dt>Latest pressure</dt>
+                                    <dd>@FormatLbs(room.LatestPressureLbs)</dd>
+                                    <small>@BusinessTime.FormatPacific(room.LatestPressureDate, empty: Coverage(room.LatestPressureRepresentedBins, room.CurrentBinsCount ?? 0))</small>
+                                </div>
+                                <div>
+                                    <dt>30-day pressure change</dt>
+                                    <dd>@FormatChange(room.MonthOverMonthPressureChangeLbs)</dd>
+                                    <small>@Coverage(room.PressureChangeRepresentedBins, room.CurrentBinsCount ?? 0)</small>
+                                </div>
+                                <div>
+                                    <dt>Latest pressure SD</dt>
+                                    <dd>@(room.PressureStdDevLbs is null ? "Insufficient readings" : $"{room.PressureStdDevLbs:0.##} lb")</dd>
+                                    <small>@room.PressureReadingCount pressure readings / @Coverage(room.PressureStandardDeviationRepresentedBins, room.CurrentBinsCount ?? 0)</small>
+                                </div>
+                                <div><dt>Last sample</dt><dd>@BusinessTime.FormatPacific(room.LastSampleDate, empty: "No data")</dd></div>
+                            </dl>
+                            <div class="variety-legend" aria-label="Current varieties by bins">
+                                @foreach (var segment in room.VarietyColorSegments)
+                                {
+                                    <span class="@(segment.IsOrganic == true ? "organic" : "")" style="--variety-color: @segment.HexColor"><i></i>@segment.VarietyName - @segment.IdentityLabel - @segment.CurrentBins bins</span>
+                                }
+                            </div>
+                            @if (room.IsMajorityOrganic)
+                            {
+                                <p class="room-lots"><strong>Majority organic:</strong> @room.OrganicBins / @(room.CurrentBinsCount ?? 0) bins (@room.OrganicPercent.ToString("0.#")%)</p>
+                            }
+                            @if (room.UnknownOrganicStatusBins > 0)
+                            {
+                                <p class="room-lots"><strong>Organic status unknown:</strong> @room.UnknownOrganicStatusBins bins</p>
+                            }
+                            <p class="room-lots"><strong>@(isEmpty ? "Empty" : room.AttentionCategory):</strong> @(isEmpty ? "No current inventory" : room.RankingReason)</p>
+                            @if (!string.IsNullOrWhiteSpace(room.MajorWeakLotIndicator))
+                            {
+                                <p class="room-lots"><strong>Indicator:</strong> @room.MajorWeakLotIndicator</p>
+                            }
+                            <p class="room-lots">@room.LotSummary</p>
+                            @if (!string.IsNullOrWhiteSpace(room.WeakestLotLabel))
+                            {
+                                <p class="room-lots"><strong>Weakest lot:</strong> @room.WeakestLotLabel - @room.WeakestLotReason</p>
+                            }
+                            @if (room.ReviewFlags.Count > 0)
+                            {
+                                <ul class="compact-list">
+                                @foreach (var flag in room.ReviewFlags.Take(3))
+                                {
+                                    <li>@flag</li>
+                                }
+                                </ul>
+                            }
+                            <details class="room-quality-expander" data-expansion-key="room-@room.RoomId-quality">
+                                <summary>Expand size and starch profile</summary>
+                                @await Html.PartialAsync("_RoomQualityProfile", room.QualityProfile)
+                            </details>
+                            <footer class="room-card-actions">
+                            @if (canExportRooms)
+                            {
+                                <a class="button secondary-button" href="@Url.Action("RoomCountBreakdown", "Home", new { roomId = room.RoomId, Model.Listing.Filter.Facility })">Count Breakdown</a>
+                            }
+                            @if (Model.Listing.CanApplyTreatment)
+                            {
+                                <a class="button" href="/Rooms/@room.RoomId/Treatments/Apply">Apply Treatment</a>
+                            }
+                            @if (Model.Listing.CanManageRoomSeals)
+                            {
+                                <a class="button @(room.IsSealed || room.IsSealScheduled ? "secondary-button" : "danger-button")" href="/Rooms/@room.RoomId/Seal">@(room.IsSealed ? "Unseal Room" : room.IsSealScheduled ? "Edit Scheduled Seal" : "Seal Room")</a>
+                                @if (room.IsSealScheduled)
+                                {
+                                    <a class="button danger-button" href="/Rooms/@room.RoomId/Seal#cancel-scheduled-seal">Cancel Scheduled Seal</a>
+                                }
+                            }
+                            @if (canExportRooms)
+                            {
+                                <a class="button secondary-button" href="@Url.Action("Room", "RoomDashboardExports", new { roomId = room.RoomId })">Export This Room</a>
+                            }
+                            <a class="button secondary-button" href="@Url.Action("Room", "Home", new { roomId = room.RoomId, Model.Listing.Filter.Facility, Model.Listing.Filter.EbsLocation, Model.Listing.Filter.RoomStatus, Model.Listing.Filter.Variety, RoomListing = Model.Listing.ListingAction })">Open full room details</a>
+                            </footer>
+                        </div>
+                    </article>
+@functions {
+    private static string RoomStatusClass(string status) =>
+        status.Contains("attention", StringComparison.OrdinalIgnoreCase) ? "review" :
+        status.Contains("watch", StringComparison.OrdinalIgnoreCase) ? "review" :
+        status.Contains("review", StringComparison.OrdinalIgnoreCase) ? "review" :
+        status.Contains("stable", StringComparison.OrdinalIgnoreCase) ? "ready" :
+        status.Contains("active", StringComparison.OrdinalIgnoreCase) ? "ready" :
+        status.Contains("empty", StringComparison.OrdinalIgnoreCase) ? "pending" : "";
+
+    private static string Format(decimal? value) => value?.ToString("0.##") ?? "No data";
+    private static string FormatLbs(decimal? value) => value is null ? "No data" : $"{value:0.##} lb";
+    private static string FormatBins(int value) => value.ToString("N0", CultureInfo.CurrentCulture);
+    private static string FormatChange(decimal? value) => value is null
+        ? "Not enough history"
+        : value == 0
+            ? "Unchanged"
+            : $"{(value > 0 ? "+" : "")}{value:0.##} lb/month";
+    private static string Coverage(int representedBins, int totalBins) =>
+        totalBins <= 0 ? "No current bins" : $"{FormatBins(representedBins)} of {FormatBins(totalBins)} bins";
+    private static string BuildVarietyBandBackground(IReadOnlyList<RoomVarietyColorSegmentViewModel> segments)
+    {
+        if (segments.Count == 0) return "#ffffff";
+        var stops = new List<string>();
+        var start = 0m;
+        foreach (var segment in segments)
+        {
+            var end = Math.Min(100m, start + segment.Percent);
+            stops.Add($"{segment.HexColor} {start.ToString("0.###", CultureInfo.InvariantCulture)}% {end.ToString("0.###", CultureInfo.InvariantCulture)}%");
+            start = end;
+        }
+        if (start < 100m)
+        {
+            stops.Add($"{segments[^1].HexColor} {start.ToString("0.###", CultureInfo.InvariantCulture)}% 100%");
+        }
+        return segments.Count == 1 ? segments[0].HexColor : $"linear-gradient(90deg, {string.Join(", ", stops)})";
+    }
+}

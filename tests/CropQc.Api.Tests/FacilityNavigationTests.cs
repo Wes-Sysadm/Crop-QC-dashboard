@@ -40,7 +40,8 @@ public sealed class FacilityNavigationTests
         Assert.Contains("FacilityContext.Matches(x.Facility", service);
         Assert.Contains("FacilityContext.GetWarehouseIdsAsync(search.Facility", service);
         Assert.Contains("Facility={encodedFacility}", service);
-        Assert.Contains("?Facility=@room.Facility", dashboard);
+        Assert.Contains("_RoomFilters", dashboard);
+        Assert.Contains("_RoomCards", dashboard);
         Assert.Contains("facility-context-bar", layout);
         Assert.Contains("IFacilityContextService FacilityContext", layout);
     }
@@ -53,7 +54,8 @@ public sealed class FacilityNavigationTests
 
         Assert.DoesNotContain("facilityQuery", layout);
         Assert.DoesNotContain("/BinsRun@", layout);
-        Assert.Contains("asp-controller=\"Home\" asp-action=\"Index\" asp-route-facility=\"@facilityRouteValue\"", layout);
+        Assert.Contains("FirstOrDefault(x => x.Key == \"dashboard-home\")?.Url", layout);
+        Assert.Contains("Url.Action(\"Index\", \"Home\", new { Facility = facilityRouteValue })", layout);
         Assert.Contains("\"run-planner\"", navigation);
         Assert.Contains("\"receipt-qc\"", navigation);
         Assert.Contains("\"receipts\"", navigation);

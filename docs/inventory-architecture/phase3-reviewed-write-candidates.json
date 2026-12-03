@@ -368,8 +368,8 @@
   {
     "Path": "src/CropQc.Web/Services/DashboardDataService.cs",
     "Classification": "Legacy OFF branch with canonical dispatcher",
-    "Reason": "Reviewed optional reuse of batched QC profiles and lot receiving-pressure summaries for Excel reporting, plus a fresh read-only grower lookup for exports. Existing callers retain their defaults; canonical dispatch, destination selectors and fenced legacy OFF writes are unchanged. No new physical writer or movement authorization.",
-    "Sha256": "9426A650742A778596A5F844580EDB5DD1662AA54F0F6D03773859AFDCF39FAF"
+    "Reason": "Reviewed shared Dashboard/Rooms listing reads, filters, permissions and stable grower expansion keys. Existing authoritative snapshots, attention ranking and batched QC profiles are reused; canonical dispatch, destination selectors, export calculations and fenced legacy OFF writes are unchanged. No new physical writer or movement authorization.",
+    "Sha256": "9A392ECEFFBF3AC48A67D3350914AED8CF2DB785B78849C05E25C44ADBA505D0"
   },
   {
     "Path": "src/CropQc.Web/Services/DatabaseStartupDiagnostics.cs",
@@ -621,7 +621,7 @@
     "Path": "src/CropQc.Web/Services/SiteNavigationService.cs",
     "Classification": "Nonphysical or read-only",
     "Reason": "Only metadata/report/QC/master-data writes or local collection construction; physical entity references are read-only. Runtime field/SQL guard remains active.",
-    "Sha256": "6791A386103AE9E38698BC402E19AA37D5DAD4DF7155FBDB6676DA37CC46C40D"
+    "Sha256": "3E2F82DD4E88A2457AE33C38ADC5243A336E40C1119A630625C780FB6E702283"
   },
   {
     "Path": "src/CropQc.Web/Services/Tr108859DroppedBinsCorrectionService.cs",

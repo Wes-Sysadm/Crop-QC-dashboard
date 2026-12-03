@@ -31,18 +31,19 @@ public sealed class StoragePresentationTests
     }
 
     [Fact]
-    public void DedicatedRooms_UsesCardsDominantColorAndAccessibleNavigation()
+    public void BothRoomListings_UseSharedCardsWithCompleteColorsAndIndependentActions()
     {
         var view = ReadRepositoryFile("src", "CropQc.Web", "Views", "Home", "Rooms.cshtml");
-
-        Assert.Contains("dedicated-room-grid", view);
+        var home = ReadRepositoryFile("src", "CropQc.Web", "Views", "Home", "Index.cshtml");
+        var card = ReadRepositoryFile("src", "CropQc.Web", "Views", "Shared", "_RoomCard.cshtml");
+        Assert.Contains("_RoomCards", view);
+        Assert.Contains("_RoomCards", home);
         Assert.DoesNotContain("<table>", view, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("room.VarietyColorSegments.FirstOrDefault()", view);
-        Assert.Contains("card-stretched-link", view);
-        Assert.Contains("Count Breakdown", view);
-        Assert.Contains("room.VarietyColorSegments.Take(4)", view);
-        Assert.Contains("+ @(room.VarietyColorSegments.Count - 4) more varieties", view);
-        Assert.Contains("Majority organic", view);
+        Assert.Contains("BuildVarietyBandBackground(room.VarietyColorSegments)", card);
+        Assert.DoesNotContain("card-stretched-link", card);
+        Assert.Contains("Count Breakdown", card);
+        Assert.Contains("foreach (var segment in room.VarietyColorSegments)", card);
+        Assert.Contains("Majority organic", card);
     }
 
     [Fact]
@@ -143,7 +144,7 @@ public sealed class StoragePresentationTests
         var dashboardService = ReadRepositoryFile("src", "CropQc.Web", "Services", "DashboardDataService.cs");
         var inventoryService = ReadRepositoryFile("src", "CropQc.Web", "Services", "InventoryByVarietyService.cs");
         var reportingService = ReadRepositoryFile("src", "CropQc.Web", "Services", "RunReportingService.cs");
-        var rooms = ReadRepositoryFile("src", "CropQc.Web", "Views", "Home", "Rooms.cshtml");
+        var rooms = ReadRepositoryFile("src", "CropQc.Web", "Views", "Shared", "_RoomCard.cshtml");
         var receipts = ReadRepositoryFile("src", "CropQc.Web", "Views", "Receipts", "Index.cshtml");
         var endOfDay = ReadRepositoryFile("src", "CropQc.Web", "Views", "EndOfDayFill", "Index.cshtml");
         var runTotals = ReadRepositoryFile("src", "CropQc.Web", "Views", "BinsRun", "Index.cshtml");
@@ -151,13 +152,13 @@ public sealed class StoragePresentationTests
         Assert.Contains("resolver.GetResolvedColorsReadOnlyAsync(keys", dashboardService);
         Assert.Contains("GetResolvedColorsReadOnlyAsync", inventoryService);
         Assert.Contains("GetResolvedColorsReadOnlyAsync", reportingService);
-        Assert.Contains("--room-variety-bg: @cardColor", rooms);
+        Assert.Contains("--room-variety-bg: @BuildVarietyBandBackground", rooms);
         Assert.Contains("--receipt-variety-bg: @BuildVarietyBandBackground", receipts);
         Assert.Contains("--variety-color: @variety.HexColor", endOfDay);
         Assert.Contains("--variety-bg: @variety.ColorHex", runTotals);
 
         Assert.Contains("--variety-organic-stripe", css);
-        Assert.Equal(1, CountOccurrences(css, "repeating-linear-gradient("));
+        Assert.Equal(1, CountOccurrences(css, "--variety-organic-stripe: repeating-linear-gradient("));
         Assert.True(CountOccurrences(css, "var(--variety-organic-stripe)") >= 8);
         Assert.DoesNotContain("rgba(22,101,52", css);
     }

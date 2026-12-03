@@ -75,6 +75,8 @@ public sealed class RoomQualityProfileTests
         foreach (var option in all.VarietyOptions)
         {
             var filtered = await service.GetHomeDashboardAsync(new() { Variety = option.Key }, default);
+            var rooms = await service.GetRoomsAsync(new() { Variety = option.Key }, default);
+            Assert.Equal(System.Text.Json.JsonSerializer.Serialize(filtered.RoomSummaries), System.Text.Json.JsonSerializer.Serialize(rooms.Rooms));
             Assert.Equal(all.RoomSummaries.Select(x => x.RoomId), filtered.RoomSummaries.Select(x => x.RoomId));
             var room = Assert.Single(filtered.RoomSummaries);
             Assert.Equal(57, room.CurrentBinsCount); // Filtering never truncates room composition or weights.

@@ -227,7 +227,7 @@ public sealed class SiteNavigationService(
                     .Select(item => new SiteNavigationItemViewModel(
                         item.Key,
                         item.Label,
-                        ResolveDestinationUrl(item, facility),
+                        PreserveRoomFilters(ResolveDestinationUrl(item, facility), item.Key, normalizedPath, query),
                         item.Group,
                         item.Key == active?.Key))
                     .ToList();
@@ -457,6 +457,20 @@ public sealed class SiteNavigationService(
         item.FacilityBehavior == NavigationFacilityBehavior.Preserve && !string.IsNullOrWhiteSpace(facility)
             ? QueryHelpers.AddQueryString(item.Url, "Facility", facility)
             : item.Url;
+
+    private static string PreserveRoomFilters(string url, string destination, string path, IQueryCollection query)
+    {
+        if (destination is not ("dashboard-home" or "room-overview")
+            || !(path == "/" || path.Equals("/Rooms", StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith("/Rooms/", StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith("/Dashboard/Rooms/", StringComparison.OrdinalIgnoreCase))) return url;
+        foreach (var key in new[] { "EbsLocation", "Variety", "RoomStatus" })
+        {
+            var value = query.FirstOrDefault(x => x.Key.Equals(key, StringComparison.OrdinalIgnoreCase)).Value.FirstOrDefault();
+            if (!string.IsNullOrEmpty(value)) url = QueryHelpers.AddQueryString(url, key, value);
+        }
+        return url;
+    }
 
     private static string NormalizePath(PathString path)
     {
