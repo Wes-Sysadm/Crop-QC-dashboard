@@ -304,7 +304,7 @@ public sealed class RoomQualityProfileTests
         Assert.Equal(before, await f.Snapshot());
     }
 
-    private static async Task<Fixture> Seed()
+    internal static async Task<Fixture> Seed()
     {
         var f = await Fixture.Create(3);
         await using var db = f.CreateDbContext();
@@ -323,7 +323,7 @@ public sealed class RoomQualityProfileTests
         return f;
     }
 
-    private static void AddSample(CropQcDbContext db, long receiptId, int sampleType, int?[] sizes, int starch, bool deleted = false)
+    internal static void AddSample(CropQcDbContext db, long receiptId, int sampleType, int?[] sizes, int starch, bool deleted = false)
     {
         var sample = new QcSample
         {
@@ -340,11 +340,12 @@ public sealed class RoomQualityProfileTests
         };
         foreach (var size in sizes)
             sample.FruitReadings.Add(new() { RowNumber = sample.FruitReadings.Count + 1, SizeCategory = size, SizeStatus = size is null ? "Pending" : "Sized", StarchScaleValueId = starch, CreatedAt = DateTimeOffset.UtcNow });
-        sample.FruitReadings.Add(new() { RowNumber = sample.FruitReadings.Count + 1, SizeStatus = "Pending", CreatedAt = DateTimeOffset.UtcNow }); // Untouched placeholder is not a measurement.
+        if (sample.FruitReadings.Count < 50)
+            sample.FruitReadings.Add(new() { RowNumber = sample.FruitReadings.Count + 1, SizeStatus = "Pending", CreatedAt = DateTimeOffset.UtcNow }); // Untouched placeholder is not a measurement.
         db.QcSamples.Add(sample);
     }
 
-    private static async Task<InventoryCommand> MoveCommand(CropQcDbContext db, int lotId, int fromWarehouse, int fromRoom, int toWarehouse, int toRoom, int bins)
+    internal static async Task<InventoryCommand> MoveCommand(CropQcDbContext db, int lotId, int fromWarehouse, int fromRoom, int toWarehouse, int toRoom, int bins)
     {
         var p = (await new InventoryAvailabilityResolver(new InventoryEvidenceLoader(db))
             .ResolveAsync(new(fromWarehouse, [fromRoom]), new(), DateTimeOffset.UtcNow)).Positions.Single(x => x.Identity.GrowerLotId == lotId);
@@ -356,7 +357,7 @@ public sealed class RoomQualityProfileTests
         db.Model.GetEntityTypes().Select(x => x.GetTableName()!).Distinct()
             .ToDictionary(x => x, x => x is "QcSamples" or "QcFruitReadings" or "QcFruitDefects" or "Receipts" ? "true" : "false");
 
-    private static DashboardDataService Dashboard(CropQcDbContext db)
+    internal static DashboardDataService Dashboard(CropQcDbContext db)
     {
         var config = new ConfigurationBuilder().Build();
         return new(db, null!, new FileStorageOptions(), new EmailOptions(), null!, new GoogleAuthenticationOptions(), null!, null!,

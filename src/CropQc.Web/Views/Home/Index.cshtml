@@ -1,7 +1,9 @@
 @model HomeDashboardViewModel
 @using System.Globalization
+@inject Microsoft.AspNetCore.Authorization.IAuthorizationService Authorization
 @{
     ViewData["Title"] = "Dashboard";
+    var canExportRooms = (await Authorization.AuthorizeAsync(User, null, AccessPolicyNames.RoomsView)).Succeeded;
 }
 
 <h1>Dashboard</h1>
@@ -69,6 +71,15 @@
     <button type="submit">Apply</button>
     <a class="button secondary-button" href="/GrowerLots/Current?Facility=@Model.RoomSummaryFilter.Facility">View grower lots</a>
 </form>
+
+@if (canExportRooms)
+{
+    <div class="actions" aria-label="Room Excel exports">
+        <a class="button secondary-button" href="@Url.Action("All", "RoomDashboardExports")">Export All Rooms</a>
+        <a class="button secondary-button" href="@Url.Action("Filtered", "RoomDashboardExports", new { Model.RoomSummaryFilter.Facility, Model.RoomSummaryFilter.EbsLocation, Model.RoomSummaryFilter.Variety, Model.RoomSummaryFilter.RoomStatus })">Export Filtered Rooms</a>
+        <span class="muted">Excel downloads use fresh data. Filtered export uses the applied filters above.</span>
+    </div>
+}
 
 @if (Model.StorageByFacility.Count > 0)
 {
@@ -196,6 +207,10 @@ else
                                 <summary>Expand size and starch profile</summary>
                                 @await Html.PartialAsync("_RoomQualityProfile", room.QualityProfile)
                             </details>
+                            @if (canExportRooms)
+                            {
+                                <a class="button secondary-button" href="@Url.Action("Room", "RoomDashboardExports", new { roomId = room.RoomId })">Export This Room</a>
+                            }
                             <a class="button secondary-button" href="@Url.Action("Room", "Home", new { roomId = room.RoomId, Model.RoomSummaryFilter.Facility, Model.RoomSummaryFilter.EbsLocation, Model.RoomSummaryFilter.RoomStatus, Model.RoomSummaryFilter.Variety })">Open full room details</a>
                         </div>
                     </article>

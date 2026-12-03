@@ -17,6 +17,7 @@ namespace CropQc.Web.Services;
 
 public interface IDashboardDataService
 {
+    Task<RoomDashboardExportSnapshot?> GetRoomDashboardExportAsync(RoomExportScope scope, RoomSummaryFilterForm? filter, int? roomId, CancellationToken cancellationToken);
     Task<HomeDashboardViewModel> GetHomeDashboardAsync(RoomSummaryFilterForm? roomSummaryFilter, CancellationToken cancellationToken);
     Task<RoomsPageViewModel> GetRoomsAsync(RoomSummaryFilterForm? roomSummaryFilter, CancellationToken cancellationToken);
     Task<CurrentGrowerLotsPageViewModel> GetCurrentGrowerLotsAsync(CurrentGrowerLotsFilterForm filter, CancellationToken cancellationToken);
@@ -4289,7 +4290,9 @@ public sealed partial class DashboardDataService(
     private async Task<IReadOnlyList<RoomSummaryItemViewModel>> BuildDashboardRoomSummariesAsync(
         IReadOnlyList<DashboardInventorySnapshot> currentLots,
         RoomSummaryFilterForm roomSummaryFilter,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, RoomQualityProfileViewModel>? qualityProfiles = null,
+        IDictionary<string, RoomQcSummary>? lotQc = null)
     {
         var occupiedLots = currentLots.Where(x => x.CurrentBins > 0).ToList();
         var occupiedRoomIds = occupiedLots.Select(x => x.RoomId).Distinct().ToList();
@@ -4310,7 +4313,7 @@ public sealed partial class DashboardDataService(
         var dashboardQcHeaders = await LoadDashboardQcSampleHeadersAsync(dashboardQcTargets, cancellationToken);
         var dashboardQcHeadersByIdentity = IndexDashboardQcSampleHeaders(dashboardQcHeaders);
         var latestSamplesByLot = BuildDashboardLatestSampleByLot(dashboardQcTargets, dashboardQcHeaders, dashboardQcHeadersByIdentity);
-        var roomQcSummaries = await BuildDashboardRoomQcSummariesAsync(occupiedLots, dashboardQcTargets, dashboardQcHeaders, dashboardQcHeadersByIdentity, cancellationToken);
+        var roomQcSummaries = await BuildDashboardRoomQcSummariesAsync(occupiedLots, dashboardQcTargets, dashboardQcHeaders, dashboardQcHeadersByIdentity, cancellationToken, lotQc);
         var colorMap = await ResolveDashboardVarietyColorsAsync(occupiedLots, cancellationToken);
         var today = BusinessTime.NowPacific;
         var sealStateAt = BusinessTime.UtcNow;
@@ -4407,7 +4410,7 @@ public sealed partial class DashboardDataService(
             .ThenBy(x => x.LastSampleDate ?? DateTimeOffset.MinValue)
             .ThenBy(x => x.RoomCode)
             .ToList();
-        await AttachRoomQualityAsync(summaries, occupiedLots, cancellationToken);
+        await AttachRoomQualityAsync(summaries, occupiedLots, cancellationToken, qualityProfiles);
         return ApplyRoomStatusFilter(summaries, roomSummaryFilter.RoomStatus);
     }
 
@@ -4530,7 +4533,8 @@ public sealed partial class DashboardDataService(
         IReadOnlyList<CanonicalQcFruitIdentity> targets,
         IReadOnlyList<DashboardQcSampleHeader> candidateHeaders,
         IReadOnlyDictionary<string, IReadOnlyList<DashboardQcSampleHeader>> candidateHeadersByIdentity,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IDictionary<string, RoomQcSummary>? lotQc = null)
     {
         var occupiedLots = currentLots.Where(x => x.CurrentBins > 0).ToList();
         if (targets.Count == 0)
@@ -4596,6 +4600,12 @@ public sealed partial class DashboardDataService(
             .ToDictionary(
                 x => x.Key,
                 x => (IReadOnlyList<decimal>)x.Where(y => y.Pressure is not null).Select(y => y.Pressure!.Value).ToList());
+
+        if (lotQc is not null)
+        {
+            foreach (var group in occupiedLots.GroupBy(x => x.QcIdentityKey))
+                lotQc[group.Key] = BuildRoomQcSummary(group.ToList(), samplesByLot, latestPressureBySample);
+        }
 
         return occupiedLots
             .GroupBy(x => x.RoomId)
@@ -5135,7 +5145,8 @@ public sealed partial class DashboardDataService(
         CancellationToken cancellationToken,
         IReadOnlyCollection<int>? allowedRoomIds = null,
         int? cropYear = null,
-        CanonicalVarietyFilter? varietyFilter = null)
+        CanonicalVarietyFilter? varietyFilter = null,
+        bool readOnlyExport = false)
     {
         if (allowedRoomIds is { Count: 0 })
         {
@@ -5286,7 +5297,9 @@ public sealed partial class DashboardDataService(
         }).ToList();
 
         var lotSummaries = receiptLotSummaries.Concat(startingInventoryLotSummaries).ToList();
-        var growerResolver = await (canonicalGrowerService ?? new CanonicalGrowerService(dbContext)).LoadResolutionSetAsync(cancellationToken);
+        var growerResolver = readOnlyExport
+            ? await new CanonicalGrowerService(dbContext).LoadReadOnlyResolutionSetAsync(cancellationToken)
+            : await (canonicalGrowerService ?? new CanonicalGrowerService(dbContext)).LoadResolutionSetAsync(cancellationToken);
         foreach (var lot in lotSummaries)
         {
             lot.GrowerName = growerResolver.DisplayName(lot.GrowerName, lot.GrowerNumber.Length > 0 ? lot.GrowerNumber : lot.LotCode);

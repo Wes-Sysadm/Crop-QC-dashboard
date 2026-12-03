@@ -933,9 +933,23 @@
       "id": "QC-001",
       "code": [
         "src/CropQc.Web/Services/DashboardDataService.RoomQuality.cs",
-        "src/CropQc.Web/Services/CanonicalQcFruitIdentity.cs"
+        "src/CropQc.Web/Services/CanonicalQcFruitIdentity.cs",
+        "src/CropQc.Web/Services/DashboardDataService.RoomExport.cs",
+        "src/CropQc.Web/Services/RoomDashboardWorkbook.cs"
       ],
       "tests": [
+        {
+          "type": "CropQc.Api.Tests.RoomDashboardExportTests",
+          "member": "Single_room_workbook_reuses_profiles_and_has_numeric_cells_native_charts_and_valid_references",
+          "kind": "postgres",
+          "required": false
+        },
+        {
+          "type": "CropQc.Api.Tests.RoomDashboardExportTests",
+          "member": "Concurrent_transfer_commits_without_blocking_and_export_keeps_one_read_only_snapshot",
+          "kind": "postgres",
+          "required": false
+        },
         {
           "type": "CropQc.Api.Tests.RoomQualityProfileTests",
           "member": "Partial_and_cross_facility_transfers_reweight_current_rooms_without_duplicating_samples",
@@ -955,7 +969,7 @@
           "required": false
         }
       ],
-      "gap": "RoomQualityProfileTests runs in the required contracts job's focused room-quality step (not duplicated in the generic required-test selection). It proves read-only aggregation, receiving baseline and transfer attribution; per-fruit edit/partial-save coverage remains in existing QC suites and is not whole-domain certification."
+      "gap": "RoomQualityProfileTests and RoomDashboardExportTests run in the required contracts job's focused room-quality step (not duplicated in the generic required-test selection). They prove read-only aggregation, consistent export snapshots, workbook profiles, receiving baseline and transfer attribution; per-fruit edit/partial-save coverage remains in existing QC suites and is not whole-domain certification."
     },
     {
       "id": "FIELD-001",
