@@ -166,6 +166,10 @@ public sealed partial class CanonicalGrowerService(
 
     public void InvalidateResolutionSet() => resolutionCache?.Invalidate();
 
+    // Reporting snapshots must not seed mappings or use a cached resolution from another snapshot.
+    public Task<CanonicalGrowerResolutionSet> LoadReadOnlyResolutionSetAsync(CancellationToken cancellationToken) =>
+        BuildResolutionSetAsync(cancellationToken);
+
     private async Task<CanonicalGrowerResolutionSet> BuildResolutionSetAsync(CancellationToken cancellationToken)
     {
         var growers = await dbContext.CanonicalGrowers.AsNoTracking()

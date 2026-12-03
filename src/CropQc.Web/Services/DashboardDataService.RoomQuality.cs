@@ -61,9 +61,10 @@ public sealed partial class DashboardDataService
     private async Task AttachRoomQualityAsync(
         IReadOnlyList<RoomSummaryItemViewModel> summaries,
         IReadOnlyList<DashboardInventorySnapshot> lots,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, RoomQualityProfileViewModel>? loadedProfiles = null)
     {
-        var profiles = await LoadRoomQualityProfilesAsync(lots.Select(x => x.QcIdentity)
+        var profiles = loadedProfiles ?? await LoadRoomQualityProfilesAsync(lots.Select(x => x.QcIdentity)
             .Where(x => x is not null).Select(x => x!).DistinctBy(x => x.LookupKey).ToList(), cancellationToken);
         var byRoom = lots.ToLookup(x => x.RoomId);
         foreach (var summary in summaries)

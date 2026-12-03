@@ -368,8 +368,8 @@
   {
     "Path": "src/CropQc.Web/Services/DashboardDataService.cs",
     "Classification": "Legacy OFF branch with canonical dispatcher",
-    "Reason": "Reviewed room variety/status filtering, retention of the applied variety option across empty facility results, and attachment of derived size/receiving-starch profiles to existing current inventory readers. Changes only construct view models and perform batched QC reads; existing canonical dispatch, destination selectors and fenced legacy OFF writes remain unchanged. No new physical writer or movement authorization.",
-    "Sha256": "336E08DEC28C082FC2D8DA3F57EDDC9ADF50157828012901C9211FBC34D05E00"
+    "Reason": "Reviewed optional reuse of batched QC profiles and lot receiving-pressure summaries for Excel reporting, plus a fresh read-only grower lookup for exports. Existing callers retain their defaults; canonical dispatch, destination selectors and fenced legacy OFF writes are unchanged. No new physical writer or movement authorization.",
+    "Sha256": "9426A650742A778596A5F844580EDB5DD1662AA54F0F6D03773859AFDCF39FAF"
   },
   {
     "Path": "src/CropQc.Web/Services/DatabaseStartupDiagnostics.cs",
