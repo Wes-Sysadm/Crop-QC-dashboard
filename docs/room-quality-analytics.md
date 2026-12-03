@@ -4,6 +4,10 @@ Owner-requested read-only dashboard enhancement, 2026-12-02. Canonical specifica
 
 ## Authority and attribution
 
+Dashboard and Rooms now share the same listing loader, filters, ordering and card
+partials. See [unified room cards](unified-room-cards.md) for the presentation and
+refresh-state contract. The calculations below remain unchanged.
+
 The main dashboard and room details reuse their reconciled current inventory snapshots and `CanonicalQcFruitIdentity`. All receipt-backed sample types, including Receiving, Door, Lot and Line QC, are matched using established grower-lot, crop-year and fruit-profile identity rules. Field Samples and deleted samples are excluded. Organic/conventional identity remains distinct. Analytics do not establish sample-to-bin ancestry, custody, treatment membership or movement eligibility.
 
 The canonical variety selector filters whole room cards after attention ordering. A mixed room appears once under each matching variety, retaining all of its quantities and composition. Facility, EBS location and occupied/empty/all-room filters remain independent. Links to room detail and back retain these selections. Existing attention scoring still uses its established operational QC inputs; the new all-reading profile is attached afterward and cannot change rankings.

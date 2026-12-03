@@ -1,0 +1,34 @@
+@model RoomsPageViewModel
+@inject Microsoft.AspNetCore.Authorization.IAuthorizationService Authorization
+@{ var canViewRooms = (await Authorization.AuthorizeAsync(User, null, AccessPolicyNames.RoomsView)).Succeeded; }
+@if (Model.Rooms.Count == 0)
+{
+    <p class="notice">No rooms match the selected filters.</p>
+}
+else
+{
+    @foreach (var facilityGroup in Model.Rooms.GroupBy(x => x.Facility).OrderBy(x => FacilitySort(x.Key)).ThenBy(x => x.Key))
+    {
+        <section class="panel">
+            <h3>@facilityGroup.Key</h3>
+            @foreach (var locationGroup in facilityGroup.GroupBy(x => string.IsNullOrWhiteSpace(x.LocationGroup) ? facilityGroup.Key : x.LocationGroup).OrderBy(x => LocationSort(x.Key)).ThenBy(x => x.Key))
+            {
+                @if (facilityGroup.Key == "EBS")
+                {
+                    <h4>@locationGroup.Key</h4>
+                }
+                <div class="room-card-grid">
+                @foreach (var room in locationGroup)
+                {
+                    @await Html.PartialAsync("_RoomCard", new RoomCardViewModel(room, Model, canViewRooms))
+                }
+            </div>
+            }
+        </section>
+    }
+}
+
+@functions {
+    private static int FacilitySort(string facility) => facility switch { "MCD" => 0, "WP" => 1, "EBS" => 2, "DH" => 3, _ => 9 };
+    private static int LocationSort(string location) => location switch { "Evans" => 0, "Lamb" => 1, "BM" => 2, _ => 9 };
+}

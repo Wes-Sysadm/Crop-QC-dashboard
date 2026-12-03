@@ -4,6 +4,11 @@ Read-only reporting on canonical specification 1.3.0 and the approved PR #290 ro
 
 ## User workflow
 
+These three controls are shared by Dashboard and Rooms. Aggregate exports require
+both Dashboard View and Rooms View; individual-room exports require Rooms View,
+matching the existing controller policies. [Unified room cards](unified-room-cards.md)
+describes the shared presentation; export calculations and workbook generation are unchanged.
+
 - **Export All Rooms** ignores the dashboard filters and uses its active all-room scope, including empty rooms.
 - **Export Filtered Rooms** uses the filters actually applied to the page: facility, EBS location, canonical variety and room status. Unsaved selector changes do not change the export link. A mixed room appears once with its full composition. No matches produces a labeled empty workbook.
 - **Export This Room** identifies the card's room independently of filters or expansion state. Existing details/summary and navigation remain intact.

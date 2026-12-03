@@ -7,7 +7,7 @@
 }
 
 <h1>Room Summary</h1>
-<p><a href="@Url.Action("Index", "Home", new { Model.DashboardFilter.Facility, Model.DashboardFilter.EbsLocation, Model.DashboardFilter.RoomStatus, Model.DashboardFilter.Variety })">Back to filtered room summary</a></p>
+<p><a href="@Url.Action(Model.DashboardFilter.RoomListing == "Rooms" ? "Rooms" : "Index", "Home", new { Model.DashboardFilter.Facility, Model.DashboardFilter.EbsLocation, Model.DashboardFilter.RoomStatus, Model.DashboardFilter.Variety })">Back to filtered room summary</a></p>
 @if (Model.UnverifiedTransferAssignments.Count > 0)
 {
     <p class="notice warning">This room's movement history includes unverified source assignments. Review the correction and subsequent activity; these records are not physical counts.
@@ -337,7 +337,7 @@
         <div class="room-grower-grid">
         @foreach (var grower in Model.CurrentGrowers)
         {
-            <details class="room-grower-card">
+            <details class="room-grower-card" data-expansion-key="room-@(Model.Summary?.RoomId)-grower-@grower.ExpansionKey">
                 <summary>
                     <span><strong>Grower @grower.GrowerNumber</strong> — @grower.GrowerName</span>
                     <span>@FormatBins(grower.CurrentBins) bins · @grower.CurrentLotCount lots</span>

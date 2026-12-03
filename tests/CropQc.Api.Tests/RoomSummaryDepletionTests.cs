@@ -11,14 +11,14 @@ public sealed class RoomSummaryDepletionTests
     public void Dashboard_RoomSummaryShowsOnlyOccupiedCurrentRooms()
     {
         var service = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Services", "DashboardDataService.cs"));
-        var view = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Views", "Home", "Index.cshtml"));
+        var view = ReadRoomListing();
 
         Assert.Contains("BuildDashboardCurrentInventorySnapshotsAsync", service);
         Assert.Contains("BuildDashboardRoomSummariesAsync", service);
         Assert.Contains(".Where(x => x.CurrentBins > 0)", service);
         Assert.Contains("ApplyRoomStatusFilter(summaries, roomSummaryFilter.RoomStatus)", service);
         Assert.Contains("Room Summary", view);
-        Assert.Contains("Model.RoomSummaries", view);
+        Assert.Contains("Model.RoomListing", view);
         Assert.Contains("roomId = room.RoomId", view);
         Assert.Contains("Current bins", view);
         Assert.DoesNotContain("Fruit rows", view);
@@ -46,7 +46,7 @@ public sealed class RoomSummaryDepletionTests
         var model = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Models", "DashboardViewModels.cs"));
         var controller = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Controllers", "HomeController.cs"));
         var service = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Services", "DashboardDataService.cs"));
-        var view = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Views", "Home", "Index.cshtml"));
+        var view = ReadRoomListing();
 
         Assert.Contains("RoomSummaryFilterForm", model);
         Assert.Contains("\"All\", \"MCD\", \"WP\", \"EBS\", \"DH\"", model);
@@ -65,7 +65,7 @@ public sealed class RoomSummaryDepletionTests
     {
         var service = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Services", "DashboardDataService.cs"));
         var model = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Models", "DashboardViewModels.cs"));
-        var dashboard = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Views", "Home", "Index.cshtml"));
+        var dashboard = ReadRoomListing();
         var room = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Views", "Home", "Room.cshtml"));
 
         Assert.Contains("AttentionCategory", model);
@@ -84,7 +84,7 @@ public sealed class RoomSummaryDepletionTests
         Assert.Contains("QC data missing", service);
         Assert.Contains("Latest QC data is", service);
         Assert.Contains("OrderBy(x => x.AttentionSort)", service);
-        Assert.Contains("OrderBy(x => x.AttentionSort)", dashboard);
+        Assert.Contains("foreach (var room in locationGroup)", dashboard);
         Assert.Contains("room.RankingReason", dashboard);
         Assert.Contains("room.QcRepresentedBins", dashboard);
         Assert.Contains("room.MajorWeakLotIndicator", dashboard);
@@ -100,7 +100,7 @@ public sealed class RoomSummaryDepletionTests
     {
         var service = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Services", "DashboardDataService.cs"));
         var model = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Models", "DashboardViewModels.cs"));
-        var dashboard = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Views", "Home", "Index.cshtml"));
+        var dashboard = ReadRoomListing();
         var room = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Views", "Home", "Room.cshtml"));
         var css = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "wwwroot", "css", "site.css"));
 
@@ -175,7 +175,7 @@ public sealed class RoomSummaryDepletionTests
     public void RoomInventory_SeparatesReceivingInventoryFromObservationalSamples()
     {
         var service = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Services", "DashboardDataService.cs"));
-        var dashboard = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Views", "Home", "Index.cshtml"));
+        var dashboard = ReadRoomListing();
         var docs = File.ReadAllText(FindRepositoryFile("docs", "architecture.md"));
 
         Assert.Contains("Receipts/receiving add current inventory", dashboard);
@@ -284,7 +284,7 @@ public sealed class RoomSummaryDepletionTests
     {
         var service = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Services", "DashboardDataService.cs"));
         var room = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Views", "Home", "Room.cshtml"));
-        var home = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Views", "Home", "Index.cshtml"));
+        var home = ReadRoomListing();
         var partial = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Views", "Shared", "_RoomLotCard.cshtml"));
 
         Assert.Contains("CreateRoomInventoryTrueUpAsync", service);
@@ -306,7 +306,7 @@ public sealed class RoomSummaryDepletionTests
         var navigation = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Services", "SiteNavigationService.cs"));
         var controller = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Controllers", "HomeController.cs"));
         var model = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Models", "DashboardViewModels.cs"));
-        var rooms = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Views", "Home", "Rooms.cshtml"));
+        var rooms = ReadRoomListing();
         var room = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Views", "Home", "Room.cshtml"));
         var binsRun = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Views", "BinsRun", "Index.cshtml"));
 
@@ -319,7 +319,7 @@ public sealed class RoomSummaryDepletionTests
         Assert.Contains("NetChangeBins", model);
         Assert.Contains("CompuTechCode", model);
         Assert.Contains("LastActivityAt", model);
-        Assert.Contains("bins</strong> /", rooms);
+        Assert.Contains("Current bins / capacity", rooms);
         Assert.Contains("capacity", rooms);
         Assert.Contains("Current grower lots", rooms);
         Assert.Contains("Linked Receipts", room);
@@ -613,7 +613,7 @@ public sealed class RoomSummaryDepletionTests
     {
         var service = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Services", "DashboardDataService.cs"));
         var model = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Models", "DashboardViewModels.cs"));
-        var dashboard = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Views", "Home", "Index.cshtml"));
+        var dashboard = ReadRoomListing();
         var growerLots = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Views", "Home", "GrowerLots.cshtml"));
         var controller = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Controllers", "HomeController.cs"));
 
@@ -664,7 +664,7 @@ public sealed class RoomSummaryDepletionTests
     [Fact]
     public void RoomViews_UseResponsiveCardsAndVisibleActions()
     {
-        var home = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Views", "Home", "Index.cshtml"));
+        var home = ReadRoomListing();
         var room = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Views", "Home", "Room.cshtml"));
         var binsRun = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Views", "BinsRun", "Index.cshtml"));
         var partial = File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Views", "Shared", "_RoomLotCard.cshtml"));
@@ -760,4 +760,8 @@ public sealed class RoomSummaryDepletionTests
 
         throw new FileNotFoundException($"Could not find repository file {Path.Combine(pathParts)}.");
     }
+    private static string ReadRoomListing() =>
+        File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Views", "Home", "Index.cshtml"))
+        + string.Join("\n", new[] { "_RoomFilters.cshtml", "_RoomCards.cshtml", "_RoomCard.cshtml" }
+            .Select(name => File.ReadAllText(FindRepositoryFile("src", "CropQc.Web", "Views", "Shared", name))));
 }

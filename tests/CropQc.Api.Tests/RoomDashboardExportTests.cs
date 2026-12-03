@@ -318,7 +318,7 @@ public sealed class RoomDashboardExportTests(ITestOutputHelper output)
         }
     }
 
-    private sealed class ExportHost(string connection) : WebApplicationFactory<HomeController>
+    internal sealed class ExportHost(string connection) : WebApplicationFactory<HomeController>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -340,13 +340,15 @@ public sealed class RoomDashboardExportTests(ITestOutputHelper output)
                 services.AddDataProtection().UseEphemeralDataProtectionProvider();
             });
         }
-        public HttpClient Client(string? email)
+        public HttpClient Client(string? email, string? role = null)
         {
             var client = CreateClient(new() { AllowAutoRedirect = false, HandleCookies = true });
             if (email is not null)
             {
                 var options = Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get("Cookies");
-                var ticket = new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Email, email)], "Cookies")),
+                var claims = new List<Claim> { new(ClaimTypes.Email, email) };
+                if (role is not null) claims.Add(new(ClaimTypes.Role, role));
+                var ticket = new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(claims, "Cookies")),
                     new AuthenticationProperties { IssuedUtc = DateTimeOffset.UtcNow, ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(20) }, "Cookies");
                 client.DefaultRequestHeaders.Add("Cookie", options.Cookie.Name + "=" + options.TicketDataFormat.Protect(ticket));
             }

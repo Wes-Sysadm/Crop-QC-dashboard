@@ -935,12 +935,27 @@
         "src/CropQc.Web/Services/DashboardDataService.RoomQuality.cs",
         "src/CropQc.Web/Services/CanonicalQcFruitIdentity.cs",
         "src/CropQc.Web/Services/DashboardDataService.RoomExport.cs",
-        "src/CropQc.Web/Services/RoomDashboardWorkbook.cs"
+        "src/CropQc.Web/Services/RoomDashboardWorkbook.cs",
+        "src/CropQc.Web/Views/Shared/_RoomCard.cshtml",
+        "src/CropQc.Web/Views/Shared/_RoomFilters.cshtml",
+        "src/CropQc.Web/wwwroot/js/expansion-state.js"
       ],
       "tests": [
         {
           "type": "CropQc.Api.Tests.RoomDashboardExportTests",
           "member": "Single_room_workbook_reuses_profiles_and_has_numeric_cells_native_charts_and_valid_references",
+          "kind": "postgres",
+          "required": false
+        },
+        {
+          "type": "CropQc.Api.Tests.UnifiedRoomCardsTests",
+          "member": "Listings_share_defaults_filters_complete_profiles_and_attention_order_without_writes",
+          "kind": "postgres",
+          "required": false
+        },
+        {
+          "type": "CropQc.Api.Tests.UnifiedRoomCardsTests",
+          "member": "Rendered_listings_share_cards_exports_actions_and_round_trip_filters",
           "kind": "postgres",
           "required": false
         },
@@ -969,7 +984,7 @@
           "required": false
         }
       ],
-      "gap": "RoomQualityProfileTests and RoomDashboardExportTests run in the required contracts job's focused room-quality step (not duplicated in the generic required-test selection). They prove read-only aggregation, consistent export snapshots, workbook profiles, receiving baseline and transfer attribution; per-fruit edit/partial-save coverage remains in existing QC suites and is not whole-domain certification."
+      "gap": "RoomQualityProfileTests, RoomDashboardExportTests and UnifiedRoomCardsTests run in the required contracts job's focused room-quality step (not duplicated in the generic required-test selection). They prove shared listings, permissions, read-only aggregation, consistent export snapshots, workbook profiles, receiving baseline and transfer attribution. The governance job also runs the actual refresh-path expansion regression in tests/js/expansion-state.test.cjs. Per-fruit edit/partial-save coverage remains in existing QC suites and is not whole-domain certification."
     },
     {
       "id": "FIELD-001",

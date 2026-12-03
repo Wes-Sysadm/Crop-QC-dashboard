@@ -19,12 +19,25 @@ public sealed class HomeDashboardViewModel
     public IReadOnlyList<string> EbsLocationOptions { get; set; } = ["All EBS", "Evans", "Lamb", "BM"];
     public IReadOnlyList<StorageFacilitySummaryViewModel> StorageByFacility { get; set; } = [];
     public bool CanManageRoomSeals { get; set; }
+    public bool CanApplyTreatment { get; set; }
+    public RoomsPageViewModel RoomListing => new()
+    {
+        ListingAction = "Index",
+        Filter = RoomSummaryFilter,
+        Rooms = RoomSummaries,
+        VarietyOptions = VarietyOptions,
+        FacilityOptions = FacilityOptions,
+        EbsLocationOptions = EbsLocationOptions,
+        CanApplyTreatment = CanApplyTreatment,
+        CanManageRoomSeals = CanManageRoomSeals
+    };
     public int InTransitTransferLoads { get; set; }
     public int InTransitTransferBins { get; set; }
 }
 
 public sealed class RoomSummaryFilterForm
 {
+    public string RoomListing { get; set; } = "Index";
     public string Variety { get; set; } = "";
     public string Facility { get; set; } = "All";
     public string EbsLocation { get; set; } = "All EBS";
@@ -345,6 +358,7 @@ public sealed record TreatmentReportAttachmentViewModel(
 
 public sealed class RoomGrowerSummaryViewModel
 {
+    public string ExpansionKey { get; set; } = "";
     public string GrowerNumber { get; set; } = "";
     public string GrowerName { get; set; } = "";
     public int CurrentBins { get; set; }
@@ -413,14 +427,18 @@ public sealed class RoomCountBreakdownRowViewModel
 
 public sealed class RoomsPageViewModel
 {
+    public string ListingAction { get; set; } = "Rooms";
     public string? DataWarning { get; set; }
-    public RoomSummaryFilterForm Filter { get; set; } = new() { RoomStatus = "All" };
+    public RoomSummaryFilterForm Filter { get; set; } = new();
+    public IReadOnlyList<RoomVarietyOption> VarietyOptions { get; set; } = [];
     public IReadOnlyList<RoomSummaryItemViewModel> Rooms { get; set; } = [];
     public IReadOnlyList<string> FacilityOptions { get; set; } = ["All", "MCD", "WP", "EBS", "DH"];
     public IReadOnlyList<string> EbsLocationOptions { get; set; } = ["All EBS", "Evans", "Lamb", "BM"];
     public bool CanApplyTreatment { get; set; }
     public bool CanManageRoomSeals { get; set; }
 }
+
+public sealed record RoomCardViewModel(RoomSummaryItemViewModel Room, RoomsPageViewModel Listing, bool CanViewRooms);
 
 public sealed class RoomLotSummaryViewModel
 {
@@ -1938,6 +1956,7 @@ public sealed class CurrentGrowerLotsPageViewModel
 
 public sealed class CurrentStorageGrowerViewModel
 {
+    public string ExpansionKey { get; set; } = "";
     public string GrowerNumber { get; set; } = "";
     public string GrowerName { get; set; } = "";
     public int CurrentBins { get; set; }

@@ -20,6 +20,7 @@ jobs:
         with:
           node-version: '22'
       - run: node --test scripts/governance/check.test.mjs
+      - run: node --test tests/js/expansion-state.test.cjs
       - run: node scripts/governance/check.mjs
   contracts:
     name: contracts
@@ -76,7 +77,7 @@ jobs:
           dotnet test tests/CropQc.Api.Tests/CropQc.Api.Tests.csproj
           --configuration Release --no-build
           --settings tests/CropQc.Api.Tests/canonical-postgres.runsettings
-          --filter 'FullyQualifiedName~RoomQualityProfileTests|FullyQualifiedName~RoomDashboardExportTests|FullyQualifiedName~RoomSummaryDepletionTests|FullyQualifiedName~DashboardOperationalQcStatsTests|FullyQualifiedName~DashboardSummaryPerformanceDatasetTests'
+          --filter 'FullyQualifiedName~RoomQualityProfileTests|FullyQualifiedName~RoomDashboardExportTests|FullyQualifiedName~UnifiedRoomCardsTests|FullyQualifiedName~RoomSummaryDepletionTests|FullyQualifiedName~DashboardOperationalQcStatsTests|FullyQualifiedName~DashboardSummaryPerformanceDatasetTests|FullyQualifiedName~SiteNavigationRedesignTests|FullyQualifiedName~FacilityNavigationTests|FullyQualifiedName~StoragePresentationTests'
           --results-directory artifacts/governance/room-quality
           --logger 'trx;LogFileName=room-quality.trx'
       - uses: actions/upload-artifact@v4

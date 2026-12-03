@@ -157,14 +157,11 @@ public sealed partial class DashboardDataService(
         }
 
         IReadOnlyList<DashboardInventorySnapshot> dashboardLots = [];
-        IReadOnlyList<RoomSummaryItemViewModel> roomSummaries = [];
+        RoomsPageViewModel roomListing = new() { Filter = normalizedRoomFilter };
         string? inventoryWarning = null;
         try
         {
-            dashboardLots = (await BuildDashboardCurrentInventorySnapshotsAsync(null, cancellationToken))
-                .Where(x => x.CurrentBins > 0 && FacilityContext.Matches(x.Facility, x.Facility, normalizedRoomFilter.Facility))
-                .ToList();
-            roomSummaries = await BuildDashboardRoomSummariesAsync(dashboardLots, normalizedRoomFilter, cancellationToken);
+            (dashboardLots, roomListing) = await LoadRoomListingAsync(normalizedRoomFilter, cancellationToken);
         }
         catch (Exception ex)
         {
@@ -181,15 +178,6 @@ public sealed partial class DashboardDataService(
             .GroupBy(_ => 1)
             .Select(x => new { Loads = x.Count(), Bins = x.Sum(y => y.BinsLoaded) })
             .SingleOrDefaultAsync(cancellationToken);
-        var varietyOptions = dashboardLots.GroupBy(x => x.VarietyKey)
-            .Select(g => new RoomVarietyOption(g.Key, g.First().VarietyName)).ToList();
-        // Keep the applied filter visible even when the selected facility has no matching inventory.
-        if (!string.IsNullOrEmpty(normalizedRoomFilter.Variety)
-            && !varietyOptions.Any(x => x.Key.Equals(normalizedRoomFilter.Variety, StringComparison.OrdinalIgnoreCase)))
-        {
-            varietyOptions.Add(new RoomVarietyOption(normalizedRoomFilter.Variety,
-                $"{normalizedRoomFilter.Variety.Replace('_', ' ')} (selected)"));
-        }
         return new HomeDashboardViewModel
         {
             ActiveCropYear = activeCropYear,
@@ -205,10 +193,10 @@ public sealed partial class DashboardDataService(
                 normalizedRoomFilter.Facility),
             TodaySamples = todaySamples,
             RoomSummaryFilter = normalizedRoomFilter,
-            VarietyOptions = varietyOptions.OrderBy(x => x.Name).ToList(),
-            RoomSummaries = roomSummaries.Where(x => string.IsNullOrEmpty(normalizedRoomFilter.Variety)
-                || x.VarietyColorSegments.Any(v => v.VarietyKey.Equals(normalizedRoomFilter.Variety, StringComparison.OrdinalIgnoreCase))).ToList(),
-            CanManageRoomSeals = RoomSealingService.CanManage(httpContextAccessor.HttpContext?.User ?? new ClaimsPrincipal()),
+            VarietyOptions = roomListing.VarietyOptions,
+            RoomSummaries = roomListing.Rooms,
+            CanApplyTreatment = roomListing.CanApplyTreatment,
+            CanManageRoomSeals = roomListing.CanManageRoomSeals,
             InTransitTransferLoads = inTransit?.Loads ?? 0,
             InTransitTransferBins = inTransit?.Bins ?? 0,
             StorageByFacility = dashboardLots
@@ -241,35 +229,45 @@ public sealed partial class DashboardDataService(
 
     public async Task<RoomsPageViewModel> GetRoomsAsync(RoomSummaryFilterForm? roomSummaryFilter, CancellationToken cancellationToken)
     {
-        var normalizedRoomFilter = NormalizeRoomSummaryFilter(roomSummaryFilter);
-        normalizedRoomFilter.RoomStatus = string.IsNullOrWhiteSpace(roomSummaryFilter?.RoomStatus) ? "All" : normalizedRoomFilter.RoomStatus;
+        var filter = NormalizeRoomSummaryFilter(roomSummaryFilter);
         try
         {
-            IReadOnlyList<RoomSummaryItemViewModel> rooms;
-            if (normalizedRoomFilter.RoomStatus.Equals("WithFruit", StringComparison.OrdinalIgnoreCase))
-            {
-                var currentLots = (await BuildDashboardCurrentInventorySnapshotsAsync(null, cancellationToken))
-                    .Where(x => x.CurrentBins > 0 && FacilityContext.Matches(x.Facility, x.Facility, normalizedRoomFilter.Facility))
-                    .ToList();
-                rooms = await BuildDashboardRoomSummariesAsync(currentLots, normalizedRoomFilter, cancellationToken);
-            }
-            else
-            {
-                rooms = await BuildRoomSummariesAsync(cancellationToken, roomSummaryFilter: normalizedRoomFilter);
-            }
-
-            return new RoomsPageViewModel
-            {
-                Filter = normalizedRoomFilter,
-                Rooms = rooms,
-                CanApplyTreatment = await HasAccessAsync(ApplicationAreas.RoomTransactions, PageAccessLevel.Edit, cancellationToken),
-                CanManageRoomSeals = RoomSealingService.CanManage(httpContextAccessor.HttpContext?.User ?? new ClaimsPrincipal())
-            };
+            var (_, listing) = await LoadRoomListingAsync(filter, cancellationToken);
+            return listing;
         }
         catch (Exception ex)
         {
-            return new RoomsPageViewModel { Filter = normalizedRoomFilter, DataWarning = DatabaseWarning(ex, "Rooms dashboard") };
+            return new RoomsPageViewModel { Filter = filter, DataWarning = DatabaseWarning(ex, "Rooms dashboard") };
         }
+    }
+
+    // Both listings use the same authoritative snapshots, quality profiles, selection and ranking.
+    // Return the already-loaded lots so the home-only totals do not query or calculate them again.
+    private async Task<(IReadOnlyList<DashboardInventorySnapshot> Lots, RoomsPageViewModel Listing)> LoadRoomListingAsync(
+        RoomSummaryFilterForm filter, CancellationToken cancellationToken)
+    {
+        var currentLots = (await BuildDashboardCurrentInventorySnapshotsAsync(null, cancellationToken))
+            .Where(x => x.CurrentBins > 0 && FacilityContext.Matches(x.Facility, x.Facility, filter.Facility))
+            .ToList();
+        var rooms = await BuildDashboardRoomSummariesAsync(currentLots, filter, cancellationToken);
+        var varietyOptions = currentLots.GroupBy(x => x.VarietyKey)
+            .Select(g => new RoomVarietyOption(g.Key, g.First().VarietyName)).ToList();
+        // Keep the applied filter visible even when the selected facility has no matching inventory.
+        if (!string.IsNullOrEmpty(filter.Variety)
+            && !varietyOptions.Any(x => x.Key.Equals(filter.Variety, StringComparison.OrdinalIgnoreCase)))
+        {
+            varietyOptions.Add(new RoomVarietyOption(filter.Variety,
+                $"{filter.Variety.Replace('_', ' ')} (selected)"));
+        }
+        return (currentLots, new RoomsPageViewModel
+        {
+            Filter = filter,
+            Rooms = rooms.Where(x => string.IsNullOrEmpty(filter.Variety)
+                || x.VarietyColorSegments.Any(v => v.VarietyKey.Equals(filter.Variety, StringComparison.OrdinalIgnoreCase))).ToList(),
+            VarietyOptions = varietyOptions.OrderBy(x => x.Name).ToList(),
+            CanApplyTreatment = await HasAccessAsync(ApplicationAreas.RoomTransactions, PageAccessLevel.Edit, cancellationToken),
+            CanManageRoomSeals = RoomSealingService.CanManage(httpContextAccessor.HttpContext?.User ?? new ClaimsPrincipal())
+        });
     }
 
     private IReadOnlyList<StatusCountCard> BuildHomeCards(int todaySamples, int ready, int missing, int sent, int review, int currentBins, int currentGrowerLots, string facility)
@@ -6249,6 +6247,7 @@ public sealed partial class DashboardDataService(
                 var starchRows = rows.Where(x => x.AverageStarch is not null).ToList();
                 return new RoomGrowerSummaryViewModel
                 {
+                    ExpansionKey = group.Key,
                     GrowerNumber = rows.Select(x => x.GrowerNumber).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)) ?? "Unavailable",
                     GrowerName = rows.Select(x => x.GrowerName).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)) ?? "Name unavailable",
                     CurrentBins = totalBins,
@@ -6335,6 +6334,7 @@ public sealed partial class DashboardDataService(
                 var starchRows = rows.Where(x => x.AverageStarch is not null).ToList();
                 return new CurrentStorageGrowerViewModel
                 {
+                    ExpansionKey = group.Key,
                     GrowerNumber = rows.Select(x => x.GrowerNumber).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)) ?? "Unavailable",
                     GrowerName = rows.Select(x => x.GrowerName).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)) ?? "Name unavailable",
                     CurrentBins = totalBins,

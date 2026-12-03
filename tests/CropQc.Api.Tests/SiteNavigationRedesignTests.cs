@@ -8,6 +8,33 @@ namespace CropQc.Api.Tests;
 
 public sealed class SiteNavigationRedesignTests
 {
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/Rooms")]
+    [InlineData("/Dashboard/Rooms/5")]
+    public async Task Room_listing_navigation_preserves_applied_filters(string path)
+    {
+        var access = new FakeAccess(new Dictionary<string, PageAccessLevel>
+        {
+            [ApplicationAreas.Dashboard] = PageAccessLevel.View,
+            [ApplicationAreas.Rooms] = PageAccessLevel.View
+        });
+        var query = new QueryCollection(new Dictionary<string, StringValues>
+        {
+            ["Variety"] = "D_ANJOU",
+            ["EbsLocation"] = "Evans",
+            ["RoomStatus"] = "Empty"
+        });
+        var model = await Service(access).BuildAsync(Principal("viewer@example.com"), path, query, "EBS", default);
+        foreach (var item in model.Categories.SelectMany(x => x.Items).Where(x => x.Key is "dashboard-home" or "room-overview"))
+        {
+            Assert.Contains("Facility=EBS", item.Url);
+            Assert.Contains("Variety=D_ANJOU", item.Url);
+            Assert.Contains("EbsLocation=Evans", item.Url);
+            Assert.Contains("RoomStatus=Empty", item.Url);
+        }
+    }
+
     [Fact]
     public void Catalog_HasUniqueKeysRequiredCategoriesAndDeterministicOrder()
     {
