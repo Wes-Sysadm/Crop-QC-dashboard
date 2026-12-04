@@ -83,8 +83,8 @@ public sealed partial class InventoryCommandExecutor
         {
             var p = group.First().Position;
             var room = p.Location.RoomId!.Value; var warehouse = p.Location.WarehouseId;
-            Require(await db.Rooms.AnyAsync(x => x.Id == room && x.WarehouseId == warehouse && x.IsActive && x.Warehouse.IsActive && !x.IsSealed, ct),
-                "Physical identity correction requires an active unsealed room.");
+            Require(await db.Rooms.AnyAsync(x => x.Id == room && x.WarehouseId == warehouse && x.IsActive && x.Warehouse.IsActive, ct),
+                "Identity correction requires an active accounting location.");
             var targetIdentity = change.Target with { Status = InventoryStatusIdentity.Normalize(p.Identity.Status, p.Identity.ProductionType) };
             var batch = await loader.LoadAsync(new(warehouse, [room]), now, ct);
             var source = batch.Positions.Single(x => x.Identity.Key == p.Identity.Key);

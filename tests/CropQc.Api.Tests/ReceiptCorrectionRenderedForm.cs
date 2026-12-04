@@ -26,7 +26,7 @@ internal static class ReceiptCorrectionRenderedForm
             if (tag.StartsWith("<select"))
             {
                 var options = Regex.Matches(tag, "<option\\b[^>]*>[\\s\\S]*?</option>").Select(x => x.Value).ToArray();
-                var option = options.FirstOrDefault(x => Regex.IsMatch(x, "\\sselected(?:\\s|=|>)")) ?? options.FirstOrDefault();
+                var option = options.FirstOrDefault(x => Regex.IsMatch(x.Split('>')[0], "\\sselected(?:\\s|=|$)")) ?? options.FirstOrDefault();
                 value = option == null ? Attribute(tag, "data-selected-room-id")
                     : Regex.IsMatch(option, "\\svalue=") ? Attribute(option, "value")
                     : WebUtility.HtmlDecode(Regex.Match(option, ">([^<]*)</option>").Groups[1].Value);

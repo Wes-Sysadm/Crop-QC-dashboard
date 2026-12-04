@@ -106,6 +106,7 @@ public sealed partial class InventoryEvidenceLoader
                 group.Any(x => x.AcknowledgedAt > asOf || x.Placements.Any(p => p.PlacedAt > asOf) || x.Reversals.Any(r => r.ReversedAt > asOf)),
                 group.Select(x => new InventoryEvidenceReference("ReceiptCustodyAcknowledgment", x.Id.ToString())).ToImmutableArray()));
         }
-        return new(result.ToImmutable(), acks.Count + origins.Count + applications.Count);
+        var facility = await LoadFacilityHeldAsync(scope, asOf, consistency, ct);
+        return new(result.ToImmutable().AddRange(facility.Positions), acks.Count + origins.Count + applications.Count + facility.RowsLoaded);
     }
 }

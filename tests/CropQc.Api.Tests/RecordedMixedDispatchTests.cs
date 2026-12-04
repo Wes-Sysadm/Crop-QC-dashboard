@@ -64,7 +64,8 @@ public sealed class RecordedMixedDispatchTests(ITestOutputHelper output)
         Assert.All(stages, x => { Assert.True(x.IsOperable); Assert.Equal(x.AuthoritativeQuantity, x.RawProjectionQuantity); });
         Assert.Equal(580, stages[^1].TreatmentSlices.Where(s => s.Signature == "u").Sum(s => s.Quantity));
         Assert.Equal(68, stages[^1].TreatmentSlices.Where(s => s.Signature == "u|a:800000").Sum(s => s.Quantity));
-        Assert.Equal(56, stages[^1].TreatmentSlices.Where(s => s.Signature == "u" && s.ReceiptEvidenceIds.IsEmpty).Sum(s => s.Quantity));
+        Assert.Equal(56, stages[^1].TreatmentSlices.Where(s => s.Signature == "u" && s.ReceiptEvidenceIds.Contains(100001)).Sum(s => s.Quantity));
+        Assert.DoesNotContain(stages[^1].TreatmentSlices, s => s.ReceiptEvidenceIds.IsEmpty);
         var parent = await read.InterCrewTransfers.AsNoTracking().SingleAsync();
         var transit = Assert.Single((await new InventoryAvailabilityResolver(new InventoryEvidenceLoader(read)).ResolveAsync(
             new(9001, [], InventoryCustody.InTransit, parent.Id), new(AllowedCustody: InventoryCustody.InTransit), DateTimeOffset.UtcNow)).Positions);
@@ -185,7 +186,9 @@ public sealed class RecordedMixedDispatchTests(ITestOutputHelper output)
         db.RoomTreatmentApplications.Add(application);
         segment.Applications.Add(new() { RoomTreatmentApplicationId = applicationId });
         // Historical synthetic origin and exact transfer custody; null movement receipt
-        // deliberately preserves shared ancestry. No production rows are copied.
+        // omits ancestry, but the complete single-receipt departure now proves it.
+        // Partial ambiguous departures remain covered by recorded custody replay tests.
+        // No production rows are copied.
         db.Receipts.Add(new()
         {
             Id = 100001,

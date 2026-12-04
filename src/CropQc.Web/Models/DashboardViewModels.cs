@@ -1753,6 +1753,12 @@ public class UpdateReceiptForm : CreateReceiptForm
 
 public sealed class AdminReceiptInventoryOverrideForm : UpdateReceiptForm
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RoomReconciliationMode { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RoomReconciliationEvidence { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RoomReconciliationFingerprint { get; set; }
     // Set only by the HTTP boundary from the actual submitted field set. Keep the
     // existing LotCode property/serialization order for previously recorded replays.
     [Microsoft.AspNetCore.Mvc.ModelBinding.BindNever]
@@ -1783,6 +1789,9 @@ public sealed class ReceiptInventoryTrueUpAllocationForm
 
 public sealed class ReceiptInventoryOverridePreviewViewModel
 {
+    public CropQc.Data.Inventory.HistoricalReceiptRoomPlan? RoomReconciliation { get; set; }
+    public int FacilityHeldBins { get; set; }
+    public IReadOnlyList<ReceiptInventoryBalanceViewModel> AuthoritativeRoomBalances { get; set; } = [];
     public IReadOnlyList<CropQc.Data.Inventory.InventoryReceiptAdditionTarget> AdditionalStockTargets { get; set; } = [];
     public int? OriginalRecordedBins { get; set; }
     public IReadOnlyList<ReceiptCorrectionMovementViewModel> RecordedMovements { get; set; } = [];

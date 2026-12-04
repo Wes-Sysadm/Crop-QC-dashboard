@@ -10,7 +10,7 @@ public enum InventoryCommandKind
     TransferEdit, ReopenTransfer, BaselineAdjustment, ReceiveStock, ReverseRoomMove, ReverseLoss, CancelRun, ReverseRunEntry, ReviseRun, ReturnTransitAllocation, ReceiptTreatmentAssignment,
     LegacyDump, ReceiptDepletion, ReverseDepletion, ReviseLegacyDump, ManualStockAddition, CorrectReceiptQuantity, VoidReceipt, UpdateReceiptMetadata, ImportBaseline, CorrectReceiptLocation, CorrectReceiptIdentity, ActivateReceiptInventory, CorrectOrasDefinition,
     AcknowledgeTransfer, PlaceReceiptCustody, ReverseReceiptAcknowledgment, ReverseReceiptPlacement,
-    DirectTransfer, CorrectDirectTransfer, ConvertLegacyTransfer
+    DirectTransfer, CorrectDirectTransfer, ConvertLegacyTransfer, ReconcileReceiptRoom
 }
 public enum InventoryCommandStatus { Committed, Replayed, InvalidIntent, Blocked, Stale, Conflict, RetryRequired }
 public sealed record InventoryCommandSource(InventoryIdentity Identity, InventoryLocation Location,
@@ -32,7 +32,11 @@ public sealed record InventoryCommand(string OperationKey, InventoryCommandKind 
     InventoryReceiptIdentityChange? ReceiptIdentity = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] InventoryProductDefinitionChange? ProductDefinition = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] InventoryReceiptCustodyIntent? ReceiptCustody = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] InventoryLocationVerification? LocationVerification = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] InventoryLocationVerification? LocationVerification = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] InventoryReceiptRoomReconciliation? RoomReconciliation = null);
+public sealed record InventoryReceiptRoomReconciliation(long ReceiptId, long ExpectedVersion, string ExpectedFingerprint,
+    string Mode, string Evidence, int? SourceRoomId = null, InventoryCommandDestination? Destination = null,
+    string? ReconciliationFingerprint = null);
 // An assignment is not a physical observation. Evidence is supplied by the operator,
 // retained verbatim in the intent and audited together with the compensating movement.
 public sealed record InventoryLocationVerification(bool PhysicallyVerified, string Evidence);

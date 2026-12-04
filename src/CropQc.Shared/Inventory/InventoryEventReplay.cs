@@ -24,7 +24,7 @@ public static class InventoryEventReplay
     {
         var cohorts = new List<InventoryRecordedCohort>();
         var problems = new List<string>();
-        var ledger = position.Ledger.IsDefault ? [] : position.Ledger;
+        var ledger = position.Ledger.IsDefault ? [] : position.Ledger.Where(l => !position.CompensatedLedgerIds.Contains(l.Id)).ToImmutableArray();
         var moves = position.Movements.IsDefault ? [] : position.Movements;
         var applications = position.Applications.IsDefault ? [] : position.Applications;
         var receipts = position.Receipts.IsDefault ? [] : position.Receipts;
@@ -74,6 +74,37 @@ public static class InventoryEventReplay
                 }
                 else if (related.Length > 0 && related.Sum(x => x.Quantity) == row.Quantity)
                 {
+                    // A legacy movement may preserve treatment but omit receipt
+                    // ancestry. Only the validated complete departure/arrival
+                    // replay can supply that ancestry, with identical treatment
+                    // quantities. A matching room or lot is never sufficient.
+                    var recordedArrival = position.RecordedArrivals.Count(x => x.LedgerId == row.Id) == 1
+                        ? position.RecordedArrivals.First(x => x.LedgerId == row.Id) : null;
+                    if (recordedArrival != null && recordedArrival.Cohorts.Sum(c => c.Quantity) == row.Quantity
+                        && (related.GroupBy(m => (m.Signature, m.State)).Any(g =>
+                            recordedArrival.Cohorts.Where(c => (c.Signature, c.State) == g.Key).Sum(c => c.Quantity) != g.Sum(m => m.Quantity))
+                            || recordedArrival.Cohorts.All(c => c.ReceiptId != null) && related.Where(m => m.ReceiptId != null)
+                                .GroupBy(m => (m.ReceiptId, m.Signature, m.State)).Any(g =>
+                                    recordedArrival.Cohorts.Where(c => (c.ReceiptId, c.Signature, c.State) == g.Key).Sum(c => c.Quantity) < g.Sum(m => m.Quantity))))
+                    {
+                        quantityConserved = false;
+                        problems.Add($"Ledger {row.Id}: incoming movement membership contradicts the proven recorded departure.");
+                    }
+                    if (recordedArrival != null && related.All(m => m.ReceiptId == null)
+                        && recordedArrival.Cohorts.Sum(c => c.Quantity) == row.Quantity
+                        && recordedArrival.Cohorts.All(c => c.Quantity > 0 && c.State is "Untreated" or "Confirmed")
+                        && related.GroupBy(m => (m.Signature, m.State)).All(g =>
+                            recordedArrival.Cohorts.Where(c => (c.Signature, c.State) == g.Key).Sum(c => c.Quantity) == g.Sum(m => m.Quantity))
+                        && !applications.Any(a => (a.RoomId == null || a.RoomId == position.Location.RoomId)
+                            && a.AppliedAt >= row.At && (a.RecordedAt ?? a.AppliedAt) < (row.RecordedAt ?? row.At)))
+                    {
+                        cohorts.AddRange(recordedArrival.Cohorts.Select(c => c with
+                        {
+                            Evidence = c.Evidence.Concat(related.Select(m => new InventoryEvidenceReference("TreatmentLineageMovement", m.Id.ToString())))
+                                .Distinct().ToImmutableArray()
+                        }));
+                        continue;
+                    }
                     foreach (var movement in related)
                     {
                         var ids = ApplicationIds(movement.Signature);

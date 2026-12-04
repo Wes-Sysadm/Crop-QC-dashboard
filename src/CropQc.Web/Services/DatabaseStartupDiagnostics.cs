@@ -11,6 +11,17 @@ public static class DatabaseStartupDiagnostics
 
     private static readonly SchemaExpectation[] RequiredSchemaExpectations =
     [
+        new("ReceiptRoomQuantityReconciliations", "ReceiptRoomQuantityReconciliations", null),
+        new("ReceiptRoomQuantityReconciliations.OriginalAdjustmentId", "ReceiptRoomQuantityReconciliations", "OriginalAdjustmentId", RequireNotNullable: true),
+        new("ReceiptRoomQuantityReconciliations.CompensationAdjustmentId", "ReceiptRoomQuantityReconciliations", "CompensationAdjustmentId", RequireNotNullable: true),
+        new("ReceiptRoomQuantityReconciliations.AppliedAdjustmentId", "ReceiptRoomQuantityReconciliations", "AppliedAdjustmentId", RequireNotNullable: true),
+        new("ReceiptFacilityCustodies", "ReceiptFacilityCustodies", null),
+        new("ReceiptFacilityCustodies.InventoryAdjustmentId", "ReceiptFacilityCustodies", "InventoryAdjustmentId", RequireNotNullable: true),
+        new("ReceiptFacilityCustodies.MovementId", "ReceiptFacilityCustodies", "MovementId", RequireNotNullable: true),
+        new("ReceiptFacilityPlacements", "ReceiptFacilityPlacements", null),
+        new("ReceiptFacilityPlacements.CustodyId", "ReceiptFacilityPlacements", "CustodyId", RequireNotNullable: true),
+        new("ReceiptFacilityPlacements.InventoryAdjustmentId", "ReceiptFacilityPlacements", "InventoryAdjustmentId", RequireNotNullable: true),
+        new("ReceiptFacilityPlacements.MovementId", "ReceiptFacilityPlacements", "MovementId", RequireNotNullable: true),
         new("ReceiptCustodyReversals", "ReceiptCustodyReversals", null),
         new("ReceiptCustodyReversals.Id", "ReceiptCustodyReversals", "Id", RequireNotNullable: true),
         new("ReceiptCustodyReversals.AcknowledgmentId", "ReceiptCustodyReversals", "AcknowledgmentId", RequireNotNullable: true),

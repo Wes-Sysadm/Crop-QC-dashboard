@@ -15,6 +15,7 @@ public sealed record InventoryReceiptAllocation(InventoryAvailabilityResult Posi
 public sealed record InventoryReceiptAvailabilityResult(Receipt Receipt, string Fingerprint,
     ImmutableArray<InventoryReceiptAllocation> Allocations, ImmutableArray<InventoryAvailabilityResult> Positions, string? Blocker)
 {
+    public ImmutableArray<long> ProvenLegacyMovementIds { get; init; } = [];
     public int RoomQuantity => Allocations.Where(x => x.Position.Location.Custody == InventoryCustody.Room).Sum(x => x.Slice.Quantity);
     public int CustodyQuantity => Allocations.Where(x => x.Position.Location.Custody != InventoryCustody.Room).Sum(x => x.Slice.Quantity);
 }
@@ -56,6 +57,7 @@ public sealed class InventoryReceiptAvailability(CropQcDbContext db)
         roomIds.Add(receipt.RoomId);
         var loader = new InventoryEvidenceLoader(db);
         var positions = ImmutableArray.CreateBuilder<InventoryAvailabilityResult>();
+        var legacyMovements = new HashSet<long>();
         var historicalOnly = new HashSet<string>();
         var asOf = DateTimeOffset.UtcNow;
         var rooms = roomIds.Distinct().ToImmutableArray();
@@ -67,6 +69,14 @@ public sealed class InventoryReceiptAvailability(CropQcDbContext db)
             foreach (var evidence in batch.Positions.Where(x => x.Receipts.Any(r => r.Id == receiptId)
                 || x.Projections.Any(p => p.ReceiptId == receiptId || p.CustodyTreatment?.SourceReceiptId == receiptId) || x.Movements.Any(m => m.ReceiptId == receiptId)))
             {
+                if (!evidence.RecordedArrivals.IsEmpty)
+                {
+                    var replay = InventoryEventReplay.Replay(evidence);
+                    if (replay.QuantityConserved && replay.UnresolvedEvents.IsEmpty)
+                        foreach (var reference in replay.Cohorts.Where(c => c.ReceiptId == receiptId).SelectMany(c => c.Evidence)
+                            .Where(e => e.Entity == "TreatmentLineageMovement"))
+                            if (long.TryParse(reference.Id, out var movementId)) legacyMovements.Add(movementId);
+                }
                 var absent = InventoryCohortEvidence.ProvesNoCurrentReceipt(evidence, receiptId);
                 var position = InventoryAvailabilityResolver.Resolve(evidence,
                     new(AllowedCustody: custody, ReceiptId: receiptId, RequireExactReceipt: !absent && evidence.AuthoritativeQuantity != 0)
@@ -81,7 +91,8 @@ public sealed class InventoryReceiptAvailability(CropQcDbContext db)
         string? blocker = receipt.IsDeleted || receipt.IsTransferReceipt ? "An active ordinary receipt is required." : null;
         foreach (var p in positions)
         {
-            if (p.AuthoritativeQuantity < 0) blocker ??= "Negative authoritative inventory requires a separately reviewed correction.";
+            if (p.AuthoritativeQuantity < 0) blocker ??= $"Room {p.Location.RoomId} has {p.AuthoritativeQuantity} authoritative bins for lot {p.Identity.Lot}. "
+                + "A zero-delta identity edit cannot redistribute that conflicting room balance. Review the original receiving, transfer and quantity-correction entries; use the evidence-backed room reconciliation when offered.";
             if (historicalOnly.Contains(p.PositionKey)) continue;
             if (p.AuthoritativeQuantity == 0 && p.IsOperable) continue;
             if (!p.IsOperable)
@@ -108,7 +119,8 @@ public sealed class InventoryReceiptAvailability(CropQcDbContext db)
             receipt.IsTransferReceipt,
             Positions = positions.OrderBy(x => x.PositionKey).Select(x => new { x.PositionKey, x.Watermark.Fingerprint }).ToArray()
         })));
-        return new(receipt, fingerprint, allocation.ToImmutable(), positions.ToImmutable(), blocker);
+        return new(receipt, fingerprint, allocation.ToImmutable(), positions.ToImmutable(), blocker)
+        { ProvenLegacyMovementIds = legacyMovements.Order().ToImmutableArray() };
     }
 }
 

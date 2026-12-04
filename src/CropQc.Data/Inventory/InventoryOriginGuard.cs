@@ -59,7 +59,14 @@ internal static class InventoryOriginGuard
         }
         var receiptIds = all.Values.Where(x => x.ReceiptId != null).Select(x => x.ReceiptId!.Value)
             .Concat(selected.SelectMany(x => x.Receipts).Select(x => x.Id)).Distinct().ToArray();
+        var reconciliationLedgerIds = all.Keys.ToArray();
+        var roomReconciliations = await Read(db.ReceiptRoomQuantityReconciliations.AsNoTracking().WithEvidence()
+            .Where(r => reconciliationLedgerIds.Contains(r.OriginalAdjustmentId) && r.Override.CreatedAt <= asOf), ct);
+        var compensatedDebits = roomReconciliations.Where(ReceiptRoomQuantityProof.Valid)
+            .ToDictionary(r => r.OriginalAdjustmentId, r => r.AppliedAdjustment);
         var recordedReceipts = (await Read(db.Receipts.AsNoTracking().Where(x => receiptIds.Contains(x.Id)), ct)).ToDictionary(x => x.Id);
+        var facilityCustody = await Read(db.ReceiptFacilityCustodies.AsNoTracking().WithEvidence()
+            .Where(h => receiptIds.Contains(h.Override.ReceiptId)), ct);
         var revisions = await Read(db.ReceiptInventoryOverrides.AsNoTracking().Where(x => receiptIds.Contains(x.ReceiptId)), ct);
         var legacyKeys = revisions.Where(x => x.ActionType == ReceiptInventoryOverrideActionTypes.InventoryReclassification)
             .Select(x => x.Id.ToString()).ToArray();
@@ -110,6 +117,7 @@ internal static class InventoryOriginGuard
 
         bool Debit(RoomInventoryAdjustment row)
         {
+            if (compensatedDebits.TryGetValue(row.Id, out var applied)) return Validate(applied);
             // A proven reconciliation settles its original source account, whose
             // separate balance was checked against the recorded ledger/snapshot.
             // Physical withdrawals still use the reconciled shared pool.
@@ -123,6 +131,18 @@ internal static class InventoryOriginGuard
 
         bool Credit(RoomInventoryAdjustment row)
         {
+            if (row.AdjustmentType == ReceiptFacilityCustodyProof.Place)
+            {
+                var held = facilityCustody.SingleOrDefault(h => h.Placements.Any(p => p.InventoryAdjustmentId == row.Id));
+                if (held == null || !ReceiptFacilityCustodyProof.Valid(held) || held.Movement.SourceSegment == null)
+                    return Fail(row, "placement lacks its funded facility-held allocation");
+                var current = identityMap.Resolve(InventoryEvidenceLoader.SegmentIdentity(held.Movement.SourceSegment), held.Override.ReceiptId).Current;
+                var placed = identityMap.Resolve(new(row.CropYear, row.GrowerLotId, row.FruitProfileId,
+                    row.LotNumber, row.LotNumber, "", "", null, ""), held.Override.ReceiptId).Current;
+                return current.CropYear == placed.CropYear && current.GrowerLotId == placed.GrowerLotId && current.FruitProfileId == placed.FruitProfileId
+                    && current.Lot == placed.Lot && Validate(held.InventoryAdjustment)
+                    || Fail(row, "placement identity does not follow its held receipt origin");
+            }
             if (row.AdjustmentType == "ReceiptAdd")
             {
                 if (row.ReceiptId is not long id || !recordedReceipts.TryGetValue(id, out var receipt) || receipt.IsTransferReceipt)

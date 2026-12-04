@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CropQc.Data;
 
-public sealed class CropQcDbContext(DbContextOptions<CropQcDbContext> options, Inventory.CanonicalInventoryMode? canonicalMode = null) : DbContext(options)
+public sealed partial class CropQcDbContext(DbContextOptions<CropQcDbContext> options, Inventory.CanonicalInventoryMode? canonicalMode = null) : DbContext(options)
 {
     public bool CanonicalInventoryEnabled => canonicalMode?.Enabled == true;
     internal bool CanonicalCommandTransaction { get; set; }
@@ -263,6 +263,7 @@ public sealed class CropQcDbContext(DbContextOptions<CropQcDbContext> options, I
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        ConfigureReceiptRoomReconciliation(modelBuilder);
         modelBuilder.Entity<ReceiptCustodyAcknowledgment>(entity =>
         {
             entity.ToTable(t => t.HasCheckConstraint("CK_ReceiptCustodyAcknowledgments_Quantity", "\"Quantity\" > 0"));

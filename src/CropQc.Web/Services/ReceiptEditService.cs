@@ -33,7 +33,7 @@ public sealed class ReceiptEditService(CropQcDbContext db, IUserAccessService ac
         {
             var replay = await CanonicalApplicationReplay.TryAnyAsync(db, commands, form.OperationKey, actor.Id,
                 [InventoryCommandKind.UpdateReceiptMetadata, InventoryCommandKind.CorrectReceiptQuantity,
-                    InventoryCommandKind.CorrectReceiptIdentity, InventoryCommandKind.CorrectReceiptLocation], submission, ct);
+                    InventoryCommandKind.CorrectReceiptIdentity, InventoryCommandKind.CorrectReceiptLocation, InventoryCommandKind.ReconcileReceiptRoom], submission, ct);
             if (replay != null) return Result(replay);
         }
         var identity = form.CropYear != saved.CropYear || form.GrowerLotId != saved.GrowerLotId || form.FruitProfileId != saved.FruitProfileId;
@@ -42,6 +42,22 @@ public sealed class ReceiptEditService(CropQcDbContext db, IUserAccessService ac
         var unchangedTime = ReceiptInventoryOverrideService.MatchesCorrectionTime(time, form.ReceivedAt, saved.ReceivedAt);
         var metadata = !unchangedTime || form.CompuTechReceiptId?.Trim() != saved.CompuTechReceiptId.Trim()
             || form.ReceiptType?.Trim() != saved.ReceiptType.Trim() || !identity && form.GrowerName?.Trim() != saved.GrowerName.Trim();
+        if (!string.IsNullOrWhiteSpace(form.RoomReconciliationMode))
+        {
+            if (!db.CanonicalInventoryEnabled || identity || quantity || metadata || !form.ConfirmCropYear
+                || form.TrueUpAllocations.Any(a => a.Bins != 0) || !string.IsNullOrWhiteSpace(form.AdditionalStockTarget)
+                || form.RoomReconciliationMode != "Place" && (form.WarehouseId != saved.WarehouseId || form.RoomId != saved.RoomId)
+                || form.RoomReconciliationMode == "Place" && form.CorrectionSourceRoomId != null
+                || form.RoomReconciliationMode == "QuantityPosting" && form.CorrectionSourceRoomId != null
+                || form.GrowerNumber?.Trim() != (saved.GrowerNumber ?? saved.LotCode).Trim()
+                || !form.LotCodeOmitted && form.LotCode?.Trim() != saved.LotCode.Trim())
+                return new(null, "Save room reconciliation separately from identity, quantity and metadata changes. No changes were saved.");
+            return Result(await commands.ExecuteAsync(new(form.OperationKey, InventoryCommandKind.ReconcileReceiptRoom,
+                actor.Id, DateTimeOffset.UtcNow, form.Reason.Trim(), [], ApplicationIntent: submission,
+                RoomReconciliation: new(saved.Id, form.ExpectedConcurrencyVersion, form.ExpectedInventoryStateToken,
+                    form.RoomReconciliationMode, form.RoomReconciliationEvidence?.Trim() ?? "", form.CorrectionSourceRoomId,
+                    form.RoomReconciliationMode == "Place" ? new(form.WarehouseId, form.RoomId) : null, form.RoomReconciliationFingerprint)), ct));
+        }
         if ((identity ? 1 : 0) + (quantity ? 1 : 0) + (location ? 1 : 0) + (metadata ? 1 : 0) > 1)
             return new(null, "No changes were saved. Quantity, identity, location and metadata use separate atomic commands. Save one correction type at a time; combining them requires a reviewed composite command.");
         if (!identity && (form.GrowerNumber?.Trim() != (saved.GrowerNumber ?? saved.LotCode).Trim()

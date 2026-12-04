@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "specificationVersion": "1.3.0",
+  "specificationVersion": "1.4.0",
   "rules": [
     {
       "id": "INV-001",
@@ -108,6 +108,12 @@
           "member": "Committed_scalar_receipt_correction_retains_its_origin_for_subsequent_movement",
           "kind": "postgres",
           "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.HistoricalReceiptReconciliationTests",
+          "member": "Incomplete_historical_evidence_never_offers_posting_reconciliation",
+          "kind": "postgres",
+          "required": true
         }
       ],
       "gap": "Opening-balance authorization remains operation-specific; this gate is not a certification of every historical origin."
@@ -159,6 +165,18 @@
         {
           "type": "CropQc.Api.Tests.DirectTransferTests",
           "member": "Ordinary_movement_preserves_unverified_assignment_history_at_its_next_destination",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.HistoricalReceiptReconciliationTests",
+          "member": "Unresolved_room_custody_and_subsequent_placement_preserve_one_quantity_authority",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.HistoricalReceiptReconciliationTests",
+          "member": "Both_conservation_reports_reject_orphan_or_unaudited_reconciliations",
           "kind": "postgres",
           "required": true
         }
@@ -538,6 +556,12 @@
           "member": "Treated_and_untreated_allocations_keep_distinct_histories_in_one_direct_transfer",
           "kind": "postgres",
           "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.HistoricalReceiptReconciliationTests",
+          "member": "Held_identity_and_variety_follow_placement_and_transfer_without_inheriting_unrelated_treatment",
+          "kind": "postgres",
+          "required": true
         }
       ],
       "gap": "Additional stock requires explicit known untreated evidence. Earlier or uncertain treatment attribution needs separate evidence review; correction reasons never establish membership."
@@ -600,7 +624,10 @@
         "src/CropQc.Data/Inventory/InventoryCommandReceiptChanges.cs",
         "src/CropQc.Web/Services/ReceiptEditService.cs",
         "src/CropQc.Data/Authentication/OperatorSession.cs",
-        "src/CropQc.Data/Inventory/InventoryCommandReceiptMetadata.cs"
+        "src/CropQc.Data/Inventory/InventoryCommandReceiptMetadata.cs",
+        "src/CropQc.Data/Inventory/InventoryCommandRoomReconciliation.cs",
+        "src/CropQc.Data/Inventory/InventoryCommandFacilityCustody.cs",
+        "src/CropQc.Data/Inventory/HistoricalReceiptRoomEvidence.cs"
       ],
       "tests": [
         {
@@ -642,6 +669,30 @@
         {
           "type": "CropQc.Api.Tests.AdminReceiptEditHttpTests",
           "member": "One_save_selects_only_seven_proven_bins_and_preserves_shared_ancestry_through_restoration",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.HistoricalReceiptReconciliationTests",
+          "member": "Complete_legacy_transfer_recovers_exact_receipt_ancestry_without_changing_history",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.HistoricalReceiptReconciliationTests",
+          "member": "Misposted_reduction_is_diagnosed_from_origin_transfer_and_audited_quantity_revision",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.HistoricalReceiptReconciliationTests",
+          "member": "Existing_edit_save_exposes_exact_conflict_and_executes_only_the_selected_reconciliation",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.HistoricalReceiptReconciliationTests",
+          "member": "Existing_edit_form_holds_and_places_facility_inventory_without_changing_receipt_quantity",
           "kind": "postgres",
           "required": true
         }
@@ -870,6 +921,12 @@
           "member": "Legacy_typed_addition_retains_its_recorded_destination",
           "kind": "postgres",
           "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.HistoricalReceiptReconciliationTests",
+          "member": "Missing_admin_evidence_and_invalid_or_sealed_locations_fail_without_writes",
+          "kind": "postgres",
+          "required": true
         }
       ],
       "gap": "Open/sealed/facility policy remains enforced; no new capacity or commodity segregation rule is invented. See PR271 systemic room-admission review for independent manual-origin/baseline follow-on scope and historical proof limitations."
@@ -889,6 +946,24 @@
         {
           "type": "CropQc.Api.Tests.CanonicalReceiptCorrectionWorkflowTests",
           "member": "Correction_failure_rolls_back_receipt_projection_ledger_override_and_audits",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.HistoricalReceiptReconciliationTests",
+          "member": "Readiness_rejects_incomplete_reconciliation_evidence",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.HistoricalReceiptReconciliationTests",
+          "member": "Failures_roll_back_reconciliation_receipt_custody_ledger_and_history",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.HistoricalReceiptReconciliationTests",
+          "member": "Concurrent_hold_requests_cannot_duplicate_custody_and_conflicting_retries_fail",
           "kind": "postgres",
           "required": true
         }
@@ -923,6 +998,12 @@
         {
           "type": "CropQc.Api.Tests.CanonicalRestorationReadinessTests",
           "member": "Split_restoration_preserves_history_and_strict_readiness_distinguishes_preexisting_excess",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.HistoricalReceiptReconciliationTests",
+          "member": "Additive_migration_preserves_existing_rows_and_fences_incompatible_writers_and_destructive_downgrade",
           "kind": "postgres",
           "required": true
         }
