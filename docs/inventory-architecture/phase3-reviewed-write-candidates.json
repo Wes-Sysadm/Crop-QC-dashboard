@@ -212,20 +212,20 @@
   {
     "Path": "src/CropQc.Data/Inventory/InventoryOriginGuard.cs",
     "Classification": "Nonphysical or read-only",
-    "Reason": "Reviewed read-only proof of immutable reconciled original debit through applied debit and facility placement through funded hold. Both historical placement and source identities follow receipt-specific correction mapping; other origin safeguards retained.",
-    "Sha256": "C6FEA5705011A5CC1732FD42A12D743706CD19C7616F79A67ACCD4D78ACAE4FE"
+    "Reason": "Reviewed read-only proof of immutable reconciled original debit through applied debit and facility placement through funded hold. Both historical placement and source identities follow receipt-specific correction mapping; other origin safeguards retained. Reviewed bounded early exits: proof tables are queried only when loaded authoritative event kinds or held records require them; existing reconciliation proof remains mandatory.",
+    "Sha256": "282C6BE4A207E6DA1F3BC6A59F1775DF56EF2087AC455AF69B8822DEAA55162F"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryReceiptAvailability.cs",
     "Classification": "Nonphysical or read-only",
-    "Reason": "Reviewed read-only receipt eligibility and proven legacy movement references. Exact conserved cohort ancestry controls history inclusion; precise negative balance diagnostics do not authorize repair.",
-    "Sha256": "8546D430283E31C614679D39247F577BDD5307E8E60E56B4FB2CC942DA2C31DE"
+    "Reason": "Reviewed read-only receipt eligibility and proven legacy movement references. Exact conserved cohort ancestry controls history inclusion; precise negative balance diagnostics do not authorize repair. Reviewed reuse of verified facility-held proof references and early return for absent acknowledgement evidence; no per-bin reads or new authority.",
+    "Sha256": "E1608411584C80FB937D94EAC53AA918CBF8182581A8225EC9CDA968EADE7CB9"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryReceiptHeldEvidence.cs",
     "Classification": "Nonphysical or read-only",
-    "Reason": "Reviewed read-only concatenation of ordinary facility-held evidence with existing inter-crew held positions. No second quantity authority.",
-    "Sha256": "B701DABE78C32E00C722C23F8A135EF83D02A4D60D27B121BCBD54FF2EDC74E3"
+    "Reason": "Reviewed read-only concatenation of ordinary facility-held evidence with existing inter-crew held positions. No second quantity authority. Reviewed reuse of verified facility-held proof references and early return for absent acknowledgement evidence; no per-bin reads or new authority.",
+    "Sha256": "73BB18ABF51B7FD42F889ABB0DE236CE0388AC15152ACBFDB104BD17F3C4FC6A"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryRunCorrectionAvailability.cs",
@@ -686,8 +686,8 @@
   {
     "Path": "src/CropQc.Data/Inventory/InventoryCommandFacilityCustody.cs",
     "Classification": "Canonical executor",
-    "Reason": "Reviewed canonical executor partial: exact receipt allocation funds immutable facility hold; placement consumes derived remainder in same facility. Unsealed rooms, origin, treatment, serializable transaction, version/fingerprint, audit and post-conservation enforced. Placement consumes only the verified ReceiptHeld allocation; separately proven external custody remains unchanged.",
-    "Sha256": "9B9D3E99BE63EEF5DB89F71AB12595C018C78F02FE7D63BD932E2B168A7344AD"
+    "Reason": "Reviewed canonical executor partial: exact receipt allocation funds immutable facility hold; placement consumes derived remainder in same facility. Unsealed rooms, origin, treatment, serializable transaction, version/fingerprint, audit and post-conservation enforced. Placement consumes only the verified ReceiptHeld allocation; separately proven external custody remains unchanged. Reviewed reuse of verified facility-held proof references and early return for absent acknowledgement evidence; no per-bin reads or new authority.",
+    "Sha256": "0E0C206F07347EE2BC6B739D8EAA64E4C1D969779ADC23F0C2D913333B88F8B4"
   },
   {
     "Path": "src/CropQc.Data/Inventory/HistoricalReceiptRoomEvidence.cs",
@@ -704,8 +704,8 @@
   {
     "Path": "src/CropQc.Data/Inventory/InventoryFacilityHeldEvidence.cs",
     "Classification": "Nonphysical or read-only",
-    "Reason": "Read-only bounded held evidence derives quantity from immutable debit minus linked placements; validates source treatment membership and corrected receipt identity. Collection additions are diagnostic projections only.",
-    "Sha256": "0696400F93F69B495C20876C7106346CC950152118CA87D280FF3EFA932CF14B"
+    "Reason": "Read-only bounded held evidence derives quantity from immutable debit minus linked placements; validates source treatment membership and corrected receipt identity. Collection additions are diagnostic projections only. Reviewed bounded early exits: proof tables are queried only when loaded authoritative event kinds or held records require them; existing reconciliation proof remains mandatory.",
+    "Sha256": "92001CF65D5DFF241FF22CC3C819D01844070035501456C0EEE89B745CB574D6"
   },
   {
     "Path": "src/CropQc.Web/Services/InventoryConservationReportService.RoomReconciliation.cs",

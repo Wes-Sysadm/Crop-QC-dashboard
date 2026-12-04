@@ -18,15 +18,13 @@ public sealed partial class ReceiptInventoryOverrideService
         var reconciliation = state.Positions.Any(p => p.AuthoritativeQuantity < 0)
             ? await HistoricalReceiptRoomEvidence.ReadAsync(dbContext, id, ct) : null;
         var movementIds = state.ProvenLegacyMovementIds.ToArray();
-        var facilityHeld = await dbContext.ReceiptFacilityCustodies.AsNoTracking().WithEvidence()
-            .Where(h => h.Override.ReceiptId == id).ToArrayAsync(ct);
         var roomIds = state.Positions.Select(x => x.Location.RoomId).Distinct().ToArray();
         var rooms = await dbContext.Rooms.AsNoTracking().Include(x => x.Warehouse).Where(x => roomIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
         var counts = await GetOperationalCountsAsync(receipt, ct);
         return new()
         {
             RoomReconciliation = reconciliation,
-            FacilityHeldBins = facilityHeld.Where(ReceiptFacilityCustodyProof.Valid).Sum(ReceiptFacilityCustodyProof.Held),
+            FacilityHeldBins = state.FacilityRoomUnresolvedQuantity,
             AuthoritativeRoomBalances = state.Positions.Where(p => p.Location.Custody == InventoryCustody.Room).Select(p =>
             {
                 var room = rooms.GetValueOrDefault(p.Location.RoomId ?? 0);

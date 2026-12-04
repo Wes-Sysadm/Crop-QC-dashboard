@@ -134,8 +134,10 @@ Three existing synthetic assertions now recognize the complete, single-receipt
 ID as irreducibly unknown. Exact receipt 100001 and unchanged treatment/quantity
 are asserted. Partial multi-receipt departures remain unowned, including when an
 unowned movement exists; mixed-scope tests assert that the carried proof retains
-unknown ancestry. The evidence loader adds one bounded query per room batch,
-independent of the number of positions. The rendered-form test helper now checks
+unknown ancestry. Ordinary room batches retain 11 queries. Reconciled positions add one bounded
+proof query; empty facility-held reads avoid unnecessary identity/application queries.
+The existing 180-query location-correction ceiling and equal counts for 100 versus
+100000 bins remain enforced. The rendered-form test helper now checks
 the option tag's selected attribute rather than the word in its display text.
 
 Limits: automated authenticated HTTP form checks are not an interactive browser
@@ -146,3 +148,5 @@ reconciliation-aware recovery candidate. Before any later TR508720 correction,
 refresh authoritative evidence and obtain operation-specific repair authority.
 The narrow posting plan intentionally rejects ambiguous multiple-origin,
 multiple-treatment or unsupported downstream chains rather than guessing.
+
+The final evidence-query optimization rerun passed 42 cases: all 27 new PostgreSQL cases, 13 architecture checks and both original performance bounds. The location test retains equal query counts for 100 and 100000 bins without increasing its 180-query ceiling.

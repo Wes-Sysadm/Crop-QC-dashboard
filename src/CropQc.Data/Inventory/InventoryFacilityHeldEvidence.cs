@@ -13,6 +13,7 @@ public sealed partial class InventoryEvidenceLoader
             (scope.WarehouseId == null || x.InventoryAdjustment.WarehouseId == scope.WarehouseId)
             && (scope.CustodyRecordId == null || x.Override.ReceiptId == scope.CustodyRecordId)
             && (rooms == null || rooms.Contains(x.InventoryAdjustment.RoomId) || rooms.Contains(x.Override.Receipt.RoomId))), ct);
+        if (records.Count == 0) return new([], 0);
         var receiptIds = records.Select(r => r.Override.ReceiptId).Distinct().ToArray();
         var identities = await CanonicalIdentityMap.LoadAsync(db, receiptIds, ct);
         var applicationIds = records.SelectMany(r => r.Movement.SourceSegment?.Applications.Select(a => a.RoomTreatmentApplicationId) ?? []).Distinct().ToArray();

@@ -18,6 +18,8 @@ public sealed record InventoryReceiptAvailabilityResult(Receipt Receipt, string 
     public ImmutableArray<long> ProvenLegacyMovementIds { get; init; } = [];
     public int RoomQuantity => Allocations.Where(x => x.Position.Location.Custody == InventoryCustody.Room).Sum(x => x.Slice.Quantity);
     public int CustodyQuantity => Allocations.Where(x => x.Position.Location.Custody != InventoryCustody.Room).Sum(x => x.Slice.Quantity);
+    public int FacilityRoomUnresolvedQuantity => Allocations.Where(x => x.Position.Location.Custody == InventoryCustody.ReceiptHeld
+        && x.Position.Proof.Evidence.Any(e => e.Entity == nameof(ReceiptFacilityCustody))).Sum(x => x.Slice.Quantity);
 }
 
 /// <summary>Receipt-scoped canonical evidence shared by preview and commit. A same-lot

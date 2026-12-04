@@ -26,6 +26,7 @@ public sealed partial class InventoryEvidenceLoader
             .Where(x => (scope.CustodyRecordId == null || x.ReceiptId == scope.CustodyRecordId)
                 && (scope.WarehouseId == null || x.Receipt.WarehouseId == scope.WarehouseId)
                 && (rooms == null || rooms.Contains(x.InterCrewTransfer.SourceRoomId) || rooms.Contains(x.Receipt.RoomId))), ct);
+        if (acks.Count == 0) return await LoadFacilityHeldAsync(scope, asOf, consistency, ct);
         var receiptIds = acks.Where(x => x.DispatchMovement.ReceiptId != null).Select(x => x.DispatchMovement.ReceiptId!.Value).Distinct().ToArray();
         var transferIds = acks.Select(x => x.InterCrewTransferId).Distinct().ToArray();
         var ledger = await Bounded(db.RoomInventoryAdjustments.AsNoTracking().Where(x => transferIds.Contains(x.InterCrewTransferId ?? -1)), ct);

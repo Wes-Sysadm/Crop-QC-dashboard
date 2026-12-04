@@ -80,8 +80,7 @@ public sealed partial class InventoryCommandExecutor
             var holds = await db.ReceiptFacilityCustodies.WithEvidence().Where(h => h.Override.ReceiptId == receipt.Id).ToArrayAsync(ct);
             Require(holds.Length > 0 && holds.All(ReceiptFacilityCustodyProof.Valid), "Facility-held custody evidence is incomplete.");
             var remaining = holds.Where(h => ReceiptFacilityCustodyProof.Held(h) > 0).ToArray();
-            Require(remaining.Length > 0 && remaining.Sum(ReceiptFacilityCustodyProof.Held) == state.Allocations
-                .Where(a => a.Position.Location.Custody == InventoryCustody.ReceiptHeld).Sum(a => a.Slice.Quantity),
+            Require(remaining.Length > 0 && remaining.Sum(ReceiptFacilityCustodyProof.Held) == state.FacilityRoomUnresolvedQuantity,
                 "Select an exact supported facility-held allocation.");
             var identities = await CanonicalIdentityMap.LoadAsync(db, [receipt.Id], ct);
             InventoryIdentity Current(ReceiptFacilityCustody h) => identities.Resolve(InventoryEvidenceLoader.SegmentIdentity(h.Movement.SourceSegment!), receipt.Id).Current;

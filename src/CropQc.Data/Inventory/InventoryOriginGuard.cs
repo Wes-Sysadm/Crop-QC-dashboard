@@ -60,13 +60,15 @@ internal static class InventoryOriginGuard
         var receiptIds = all.Values.Where(x => x.ReceiptId != null).Select(x => x.ReceiptId!.Value)
             .Concat(selected.SelectMany(x => x.Receipts).Select(x => x.Id)).Distinct().ToArray();
         var reconciliationLedgerIds = all.Keys.ToArray();
-        var roomReconciliations = await Read(db.ReceiptRoomQuantityReconciliations.AsNoTracking().WithEvidence()
-            .Where(r => reconciliationLedgerIds.Contains(r.OriginalAdjustmentId) && r.Override.CreatedAt <= asOf), ct);
+        var roomReconciliations = all.Values.Any(r => r.AdjustmentType == ReceiptRoomQuantityProof.Action)
+            ? await Read(db.ReceiptRoomQuantityReconciliations.AsNoTracking().WithEvidence()
+                .Where(r => reconciliationLedgerIds.Contains(r.OriginalAdjustmentId) && r.Override.CreatedAt <= asOf), ct) : [];
         var compensatedDebits = roomReconciliations.Where(ReceiptRoomQuantityProof.Valid)
             .ToDictionary(r => r.OriginalAdjustmentId, r => r.AppliedAdjustment);
         var recordedReceipts = (await Read(db.Receipts.AsNoTracking().Where(x => receiptIds.Contains(x.Id)), ct)).ToDictionary(x => x.Id);
-        var facilityCustody = await Read(db.ReceiptFacilityCustodies.AsNoTracking().WithEvidence()
-            .Where(h => receiptIds.Contains(h.Override.ReceiptId)), ct);
+        var facilityCustody = all.Values.Any(r => r.AdjustmentType == ReceiptFacilityCustodyProof.Place)
+            ? await Read(db.ReceiptFacilityCustodies.AsNoTracking().WithEvidence()
+                .Where(h => receiptIds.Contains(h.Override.ReceiptId)), ct) : [];
         var revisions = await Read(db.ReceiptInventoryOverrides.AsNoTracking().Where(x => receiptIds.Contains(x.ReceiptId)), ct);
         var legacyKeys = revisions.Where(x => x.ActionType == ReceiptInventoryOverrideActionTypes.InventoryReclassification)
             .Select(x => x.Id.ToString()).ToArray();

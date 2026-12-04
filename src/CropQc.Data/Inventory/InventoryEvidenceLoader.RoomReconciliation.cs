@@ -9,6 +9,9 @@ public sealed partial class InventoryEvidenceLoader
     private async Task<InventoryEvidenceBatch> IncludeRoomReconciliationAsync(InventoryEvidenceBatch batch,
         DateTimeOffset asOf, string consistency, CancellationToken ct)
     {
+        // A relationship can affect a loaded position only through one of its
+        // immutable reconciliation legs. Ordinary positions need no extra read.
+        if (!batch.Positions.Any(p => p.Ledger.Any(l => l.Kind == ReceiptRoomQuantityProof.Action))) return batch;
         var ids = batch.Positions.SelectMany(p => p.Ledger).Select(l => l.Id).ToArray();
         var records = await Bounded(db.ReceiptRoomQuantityReconciliations.AsNoTracking().WithEvidence()
             .Where(x => ids.Contains(x.OriginalAdjustmentId) || ids.Contains(x.CompensationAdjustmentId) || ids.Contains(x.AppliedAdjustmentId)), ct);
