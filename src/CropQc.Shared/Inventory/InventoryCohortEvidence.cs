@@ -108,7 +108,9 @@ public static class InventoryCohortEvidence
             && ledger.RecordedAt == movement.CreatedAt
             && !string.IsNullOrWhiteSpace(ledger.OperationKey) && !string.IsNullOrWhiteSpace(movement.OperationKey)
             && (ledger.Kind is "CorrectOriginalRoomIn" or "CorrectOriginalRoomOut" && movement.Kind == "ReceiptLocationCorrection"
-                || ledger.Kind is "ReceiptAdminOverride" or "ReceiptQuantityCorrection" && movement.Kind is "ReceiptQuantityCorrection" or "ReceiptVoid");
+                || ledger.Kind is "ReceiptAdminOverride" or "ReceiptQuantityCorrection" && movement.Kind is "ReceiptQuantityCorrection" or "ReceiptVoid"
+                || ledger.Kind is "RoomQuantityReconciliation" or "ReceiptFacilityHold" or "ReceiptFacilityPlacement" && movement.Kind == ledger.Kind
+                    && movement.OperationKey.StartsWith(ledger.OperationKey + ":s", StringComparison.Ordinal));
 
     private static bool MatchesCanonicalCustodyLine(InventoryLedgerEvidence ledger, InventoryMovementEvidence movement)
     {

@@ -9,6 +9,32 @@ public sealed class InventoryRecordedCustodyReplayTests
     private static readonly DateTimeOffset Start = InventoryEvidenceCorpus.Start;
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Legacy_movement_ancestry_requires_the_same_recorded_treatment(bool contradictsTreatment)
+    {
+        var (source, destination, link) = History();
+        source = source with { AuthoritativeQuantity = 0, Ledger = source.Ledger.SetItem(2, source.Ledger[2] with { Quantity = -10 }) };
+        destination = destination with
+        {
+            AuthoritativeQuantity = 10,
+            Ledger = [destination.Ledger[0] with { Quantity = 10 }],
+            Movements = [new(9, "RoomTransfer", 10, Start.AddDays(1), Start.AddDays(1), contradictsTreatment ? "u|a:99" : "u",
+                contradictsTreatment ? "Confirmed" : "Untreated", null, null, null, true, false, "room:5", null, true)],
+            Applications = contradictsTreatment ? [new(99, Start, null, null, 906)] : []
+        };
+        var replay = InventoryEventReplay.Replay(InventoryRecordedCustodyReplay.Enrich([source, destination], [link with { Quantity = 10 }])[1]);
+        Assert.Equal(!contradictsTreatment, replay.QuantityConserved);
+        if (!contradictsTreatment)
+        {
+            Assert.Empty(replay.UnresolvedEvents);
+            Assert.Equal(5, Assert.Single(replay.Cohorts, c => c.ReceiptId == 905).Quantity);
+            Assert.Equal(5, Assert.Single(replay.Cohorts, c => c.ReceiptId == 907).Quantity);
+        }
+        else Assert.NotEmpty(replay.UnresolvedEvents);
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(40)]
     [InlineData(-5)]
@@ -29,10 +55,18 @@ public sealed class InventoryRecordedCustodyReplayTests
         Assert.True(result.Proof.NormalizationRequired);
     }
 
-    [Fact]
-    public void Partial_legacy_move_preserves_treatment_but_does_not_invent_receipt_ancestry()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Partial_legacy_move_preserves_treatment_but_does_not_invent_receipt_ancestry(bool existingUnownedMovement)
     {
         var (source, destination, link) = History();
+        if (existingUnownedMovement)
+            destination = destination with
+            {
+                Movements = [new(99, "RoomTransfer", 6, Start.AddDays(1), Start.AddDays(1),
+                "u", "Untreated", null, null, null, true, false, "room:5", null, true)]
+            };
         var before = JsonSerializer.Serialize(new[] { source, destination });
         var result = InventoryRecordedCustodyReplay.Enrich([source, destination], [link]);
         var replay = InventoryEventReplay.Replay(result[1]);

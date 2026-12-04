@@ -10,6 +10,8 @@ public sealed partial class InventoryCommandExecutor
 {
     private static void ValidateShape(InventoryCommand c)
     {
+        Require(c.RoomReconciliation == null || c.Kind == InventoryCommandKind.ReconcileReceiptRoom,
+            "Room reconciliation evidence must use its canonical command.");
         Require(c.Kind != InventoryCommandKind.DirectTransfer || c.Lines.Select(x => x.Source.Location.RoomId).Distinct().Count() == 1
             && c.Lines.Select(x => x.Destination).Distinct().Count() == 1,
             "A direct transfer requires one source and one destination location.");

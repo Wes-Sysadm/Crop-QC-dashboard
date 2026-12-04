@@ -213,7 +213,8 @@ public sealed class ReceiptPlacementBaselineTests
         var slices = all.SelectMany(x => x.TreatmentSlices).ToArray();
         Assert.Equal(582, slices.Where(x => x.Signature == "u").Sum(x => x.Quantity));
         Assert.Equal(70, slices.Where(x => x.Signature == "u|a:29").Sum(x => x.Quantity));
-        Assert.Equal(56, slices.Where(x => x.ReceiptEvidenceIds.IsEmpty).Sum(x => x.Quantity));
+        Assert.Equal(56, slices.Where(x => x.ReceiptEvidenceIds.Contains(100001)).Sum(x => x.Quantity));
+        Assert.DoesNotContain(slices, x => x.ReceiptEvidenceIds.IsEmpty);
         Assert.All(slices, x => Assert.Equal(x.Signature == "u" ? [] : new long[] { 29 }, x.ApplicationIds.ToArray()));
         Assert.Empty((await InterCrewTopologyReadiness.VerifyAsync(db, default)).Issues);
         Assert.True((await new InventoryDeductionInvariantService(db, NullLogger<InventoryDeductionInvariantService>.Instance).VerifyReadinessAsync(default)).IsReady);

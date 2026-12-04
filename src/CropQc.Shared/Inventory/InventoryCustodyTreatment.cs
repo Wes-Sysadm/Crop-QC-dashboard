@@ -14,7 +14,7 @@ public static class InventoryCustodyTreatment
             || movement.SourceProjectionId != source.Id || !movement.Outgoing || movement.Incoming
             || movement.DestinationProjectionId != null || movement.ReversesId != null
             || movement.Parent == null
-            || movement.Kind is not ("InterCrewDispatch" or "OutsideWarehouseTransfer" or "ProcessorShipment")
+            || movement.Kind is not ("InterCrewDispatch" or "OutsideWarehouseTransfer" or "ProcessorShipment" or "ReceiptFacilityHold")
             || movement.ReceiptId != source.ReceiptId || movement.Signature != source.Signature
             || movement.State != source.State || source.ApplicationIds.IsDefault
             || source.ApplicationIds.Distinct().Count() != source.ApplicationIds.Length) return null;
@@ -38,8 +38,13 @@ public static class InventoryCustodyTreatment
         var movement = proof.Movement;
         if (projection.Quantity <= 0 || evidence.Projections.Where(p => p.CustodyTreatment?.Movement.Id == movement.Id)
                 .Sum(p => p.Quantity) > movement.Quantity) return false;
-        var original = projection with { Signature = proof.SourceSignature, State = proof.SourceState,
-            ReceiptId = proof.SourceReceiptId, ApplicationIds = proof.ApplicationIds };
+        var original = projection with
+        {
+            Signature = proof.SourceSignature,
+            State = proof.SourceState,
+            ReceiptId = proof.SourceReceiptId,
+            ApplicationIds = proof.ApplicationIds
+        };
         var treatment = Read(original, movement, evidence.Applications);
         return treatment != null && projection.ReceiptId == movement.ReceiptId
             && projection.Signature == treatment.Signature && projection.State == treatment.State

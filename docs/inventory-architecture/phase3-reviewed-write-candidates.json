@@ -1,9 +1,9 @@
 [
   {
-    "Reason": "Reviewed read-only assignment evidence list. It neither adds inventory nor treats assigned quantity as a physical count; readiness conservation gates remain intact. Existing location correction diagnostics preserved.",
+    "Reason": "Reviewed read-only categories and held quantities derived from funded ledger relationships. Invalid proof blocks readiness; legacy movement allowlist not broadened.",
     "Path": "src/CropQc.Web/Services/InventoryConservationReportService.cs",
     "Classification": "Nonphysical or read-only",
-    "Sha256": "3C39ACFCC49A88678635B16221854C87AB63A2654954C6D1CDA416F388AC41D7"
+    "Sha256": "A5B949737A0ECC3CC892C18DFAEA53243BB717BF39CC3B041C3981955AAC5BB7"
   },
   {
     "Path": "src/CropQc.Web/Services/InventoryConservationReportService.Compensation.cs",
@@ -56,8 +56,8 @@
   {
     "Path": "src/CropQc.Data/CropQcDbContext.cs",
     "Classification": "Physical write boundary",
-    "Reason": "Reviewed additive direct/correction parent metadata, evidence constraint and restrictive self-reference. Existing tracked and SQL write guards remain unchanged.",
-    "Sha256": "484F42A268AD54C8029A14B74D1B9BEF7D45E09447B03CF7C721CDD5DE4ED1E2"
+    "Reason": "Reviewed additive partial model configuration. Existing canonical write capability and SaveChanges interception remain unchanged.",
+    "Sha256": "A234C78D9435BE900BD46610A91FA9E8C4D73D232CB630F912803D7A2DC336C5"
   },
   {
     "Path": "src/CropQc.Data/Inventory/CanonicalBaselinePreview.cs",
@@ -92,8 +92,8 @@
   {
     "Path": "src/CropQc.Data/Inventory/InventoryCommandExecutor.cs",
     "Classification": "Canonical infrastructure",
-    "Reason": "Reviewed routing of direct and legacy conversion intents within the existing serializable executor; transaction-local assignment-aware capability added. Origin, permission, journal replay, normalization, atomic commit and audit gates remain intact.",
-    "Sha256": "89660265FB1782BC025156EBB8E099B2343254E10CE40744AD2191D1D14FB70D"
+    "Reason": "Reviewed dedicated reconciliation dispatch under existing Serializable executor, Receipts Admin gate, intent journal/retry checks and transaction-local compatible writer marker.",
+    "Sha256": "C859DB2C93992ED030E88CBF7FBBF857E172AC89FD14E8E40C430273C589194B"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryCommandManualStock.cs",
@@ -104,8 +104,8 @@
   {
     "Path": "src/CropQc.Data/Inventory/InventoryCommandOperations.cs",
     "Classification": "Canonical infrastructure",
-    "Reason": "Reviewed ADR-009 direct and compensating transfer paths. Only direct kinds bypass the old Truck Receipt route prerequisite. Correction validates original ledger and movement links, bounds surviving allocations, records current-time compensation and evidence, and forbids unverified destinations other than the original source. Existing origin, treatment, funding and destination delta checks remain authoritative.",
-    "Sha256": "D26F2810E6A368106AA14E765527B8E984DF9A5491924C3785DAE0C646B3C0BF"
+    "Reason": "Reviewed shape validation admitting reconciliation payload only on its dedicated canonical command. Existing physical capability ownership unchanged.",
+    "Sha256": "91979E324327915961868DC16F8D070710754031837552B8AD5BCB921A8D6203"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryCommandOrasDefinition.cs",
@@ -134,8 +134,8 @@
   {
     "Path": "src/CropQc.Data/Inventory/InventoryCommandReceiptIdentity.cs",
     "Classification": "Canonical infrastructure",
-    "Reason": "Executor-owned transaction; immutable journal, audited physical effects and proof-based projection lifecycle.",
-    "Sha256": "674105D7188EEC36E1E80EF618AB81B433C29E1A295EE44FDB2A8D434A8E44AF"
+    "Reason": "Reviewed owner-approved ADR-010 removal of sealed-room rejection for accounting identity only. Active room, origin, exact ancestry, treatment and conservation checks remain.",
+    "Sha256": "F1B093153B76106B1C3596DBE09F6423E84F4ACD55FBEACD4176A475B65E6FB5"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryCommandReceiptLocation.cs",
@@ -206,26 +206,26 @@
   {
     "Path": "src/CropQc.Data/Inventory/InventoryEvidenceLoader.cs",
     "Classification": "Nonphysical or read-only",
-    "Reason": "Shared read-only evidence/resolver/preview infrastructure; Add operates on local collections, no physical SaveChanges.",
-    "Sha256": "9C205A0F0E4C483A1224097A42C0914766A0BE586128661143879F3201D52953"
+    "Reason": "Reviewed read-only bounded reconciliation enrichment and internal segment identity accessor. Local result construction only.",
+    "Sha256": "CE050BED39174C4A5E995A6E30FE060B9EC4DF6E636BB93A4E0A2E4C974F3921"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryOriginGuard.cs",
     "Classification": "Nonphysical or read-only",
-    "Reason": "Read-only origin/custody validation or pure event replay; Add operates on local evidence collections, not persisted physical records.",
-    "Sha256": "E7D0126ED7BE28CE2324973EF5C4EF84E3785B544534037A150EB45E804FC902"
+    "Reason": "Reviewed read-only proof of immutable reconciled original debit through applied debit and facility placement through funded hold. Both historical placement and source identities follow receipt-specific correction mapping; other origin safeguards retained. Reviewed bounded early exits: proof tables are queried only when loaded authoritative event kinds or held records require them; existing reconciliation proof remains mandatory.",
+    "Sha256": "282C6BE4A207E6DA1F3BC6A59F1775DF56EF2087AC455AF69B8822DEAA55162F"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryReceiptAvailability.cs",
     "Classification": "Nonphysical or read-only",
-    "Reason": "Reviewed receipt-specific evidence selection only: reads canonical evidence and adds to local collections; no physical SaveChanges, SQL mutation, writer capability or readiness exemption.",
-    "Sha256": "CF5F53D44CF623DCF274F1865EBA3C306A190852B66D0F7AD12E98D8B9556242"
+    "Reason": "Reviewed read-only receipt eligibility and proven legacy movement references. Exact conserved cohort ancestry controls history inclusion; precise negative balance diagnostics do not authorize repair. Reviewed reuse of verified facility-held proof references and early return for absent acknowledgement evidence; no per-bin reads or new authority.",
+    "Sha256": "E1608411584C80FB937D94EAC53AA918CBF8182581A8225EC9CDA968EADE7CB9"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryReceiptHeldEvidence.cs",
     "Classification": "Nonphysical or read-only",
-    "Reason": "Read-only receipt-held evidence and current identity overlays; local collection Add does not write physical records.",
-    "Sha256": "814BD82B57F1466DC7CBDAA1EE31051F70C312E61FC3BE9DF7766B6B9F4A5FDF"
+    "Reason": "Reviewed read-only concatenation of ordinary facility-held evidence with existing inter-crew held positions. No second quantity authority. Reviewed reuse of verified facility-held proof references and early return for absent acknowledgement evidence; no per-bin reads or new authority.",
+    "Sha256": "73BB18ABF51B7FD42F889ABB0DE236CE0388AC15152ACBFDB104BD17F3C4FC6A"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryRunCorrectionAvailability.cs",
@@ -278,14 +278,14 @@
   {
     "Path": "src/CropQc.Shared/Inventory/InventoryAvailabilityResolver.cs",
     "Classification": "Nonphysical or read-only",
-    "Reason": "Reviewed receipt-specific evidence selection only: reads canonical evidence and adds to local collections; no physical SaveChanges, SQL mutation, writer capability or readiness exemption.",
-    "Sha256": "BFD52E7454D5AF07B43BC2E8440216E6A5A998BF4051E3B952E4788306E1B062"
+    "Reason": "Reviewed read-only evaluation of complete recorded arrivals even when unowned projections balance; projections cannot veto independently proven custody.",
+    "Sha256": "990F3569F7F8A774D88DCD46647A3604F01D88E88A2C5DBDF23785F2E83D104B"
   },
   {
     "Path": "src/CropQc.Shared/Inventory/InventoryEventReplay.cs",
     "Classification": "Nonphysical or read-only",
-    "Reason": "Read-only origin/custody validation or pure event replay; Add operates on local evidence collections, not persisted physical records.",
-    "Sha256": "7F1E32FF243442EF763FA818813127944C2AF67CC120390058D03AB1BF668DD6"
+    "Reason": "Reviewed read-only cohort construction: only validated cancellation pairs are omitted; legacy ancestry requires complete recorded arrival and exact treatment quantities, contradictions fail closed.",
+    "Sha256": "FAB8AC2E22F245BB1D64CE9F0EBA131F63491FD402B4C90426639E1761C17095"
   },
   {
     "Path": "src/CropQc.Shared/Storage/GoogleDriveStorageService.cs",
@@ -374,8 +374,8 @@
   {
     "Path": "src/CropQc.Web/Services/DatabaseStartupDiagnostics.cs",
     "Classification": "Nonphysical or read-only",
-    "Reason": "Schema existence inspection only; matching UpdatedAt/Add strings are descriptions or local collection construction, not row repair.",
-    "Sha256": "17CFF19DC75D60633F31CD122C5CFD80A071D0F7AB214865622E6EC0102EB82B"
+    "Reason": "Reviewed read-only required schema checks for three additive relationship tables and nonnullable proof links. No runtime schema repair.",
+    "Sha256": "F492063A291828472F6B0041C2AADB97FAD2603F5C349FED36D1005440B7F780"
   },
   {
     "Path": "src/CropQc.Web/Services/DataCleanupService.cs",
@@ -422,8 +422,8 @@
   {
     "Path": "src/CropQc.Web/Services/InventoryDeductionInvariantService.cs",
     "Classification": "Nonphysical or read-only",
-    "Reason": "Read-only validation. Canonical reversed loss/outside parents use committed split-restoration evidence; legacy checks remain unchanged. No physical writes or capability.",
-    "Sha256": "50959444A547CBC8F253A9DEF7DC81E7D0022301734477A4E2F80421683D3914"
+    "Reason": "Reviewed strict dedicated reconciliation readiness dispatch. Durable intent/hash/result, audit, movement and ledger validation required; existing legacy validators preserved.",
+    "Sha256": "E034E31A344B2E2656A2EA1C7DC086A1CB1F868D7F5B0A917F08C91DF806CA72"
   },
   {
     "Path": "src/CropQc.Web/Services/InventoryDiagnosticAcknowledgmentService.cs",
@@ -662,8 +662,8 @@
   {
     "Path": "src/CropQc.Data/Inventory/InventoryEvidenceLoader.RecordedCustody.cs",
     "Classification": "Nonphysical or read-only",
-    "Reason": "Reviewed read-only parent/custody proof, audited legacy location movement linkage, per-identity fingerprint dependencies, and malformed snapshot rejection. No persistence, new origins or writer capability. See docs/investigations/lot9541-actual-run-2026-11-17.md and docs/investigations/transfer-eligibility-capability-review-2026-10-15.md.",
-    "Sha256": "BCAA0DB4FB443E6DCE2CA1E7ECC06CC4DF23312FC4933FE735065CC35B52B4BF"
+    "Reason": "Reviewed read-only legacy closure for movements missing receipt ancestry. Receipt evidence imported only for cohorts proved by full recorded departure and arrival chain.",
+    "Sha256": "B65C9D4F574011DA9A51D176D17459D45F3302605CFD094B885F8C18DE618613"
   },
   {
     "Path": "src/CropQc.Shared/Inventory/InventoryRecordedCustodyReplay.cs",
@@ -682,5 +682,35 @@
     "Classification": "Nonphysical or read-only",
     "Reason": "Reviewed AsNoTracking immutable movement graph reads. HashSet additions maintain local traversal state only. Bounded conservative warnings carry unverified assignment history through later movements without quantity authority, receipt ownership or writes.",
     "Sha256": "9C8929ED0CC1B0B81BEFA5387BB2CB672EBAE7026EB71E06A9246AC7448ACDB8"
+  },
+  {
+    "Path": "src/CropQc.Data/Inventory/InventoryCommandFacilityCustody.cs",
+    "Classification": "Canonical executor",
+    "Reason": "Reviewed canonical executor partial: exact receipt allocation funds immutable facility hold; placement consumes derived remainder in same facility. Unsealed rooms, origin, treatment, serializable transaction, version/fingerprint, audit and post-conservation enforced. Placement consumes only the verified ReceiptHeld allocation; separately proven external custody remains unchanged. Reviewed reuse of verified facility-held proof references and early return for absent acknowledgement evidence; no per-bin reads or new authority.",
+    "Sha256": "0E0C206F07347EE2BC6B739D8EAA64E4C1D969779ADC23F0C2D913333B88F8B4"
+  },
+  {
+    "Path": "src/CropQc.Data/Inventory/HistoricalReceiptRoomEvidence.cs",
+    "Classification": "Nonphysical or read-only",
+    "Reason": "Read-only bounded diagnosis of complete unique receipt origin, audited reduction and recorded current-room chain. No saves or physical writer; query Contains is conservatively scanned.",
+    "Sha256": "B3AAE31119B6EE8DE76FC1C4A87E7B68BBC529D020138E6893E1B4994AEEC601"
+  },
+  {
+    "Path": "src/CropQc.Data/Inventory/InventoryCommandRoomReconciliation.cs",
+    "Classification": "Canonical executor",
+    "Reason": "Reviewed canonical executor partial: fresh complete plan proof, immutable linkage and paired compensating ledger settle a misposted reduction without changing receipt/facility quantity. Exact treatment withdrawal, audit, version and post-conservation; sealed accounting approval ADR-010.",
+    "Sha256": "2C43A862F389E450F307A3AFD4D7CD0E0A23AFCC1EA6789252BCEB88AB8710FC"
+  },
+  {
+    "Path": "src/CropQc.Data/Inventory/InventoryFacilityHeldEvidence.cs",
+    "Classification": "Nonphysical or read-only",
+    "Reason": "Read-only bounded held evidence derives quantity from immutable debit minus linked placements; validates source treatment membership and corrected receipt identity. Collection additions are diagnostic projections only. Reviewed bounded early exits: proof tables are queried only when loaded authoritative event kinds or held records require them; existing reconciliation proof remains mandatory.",
+    "Sha256": "92001CF65D5DFF241FF22CC3C819D01844070035501456C0EEE89B745CB574D6"
+  },
+  {
+    "Path": "src/CropQc.Web/Services/InventoryConservationReportService.RoomReconciliation.cs",
+    "Classification": "Nonphysical or read-only",
+    "Reason": "Read-only reconciliation report validates immutable relationship coverage, parent quantities, audit and original records. HashSet additions construct invalid-proof diagnostics only. Reviewed full canonical journal/audit readiness reuse and orphan movement detection; both report paths fail safely.",
+    "Sha256": "B849979477787805E8085A2437C7A2B7F9F89EE101C35FCF4A1DCAEE1C5CE3D3"
   }
 ]

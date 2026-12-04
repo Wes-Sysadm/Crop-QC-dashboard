@@ -169,7 +169,8 @@ public sealed class RecordedCustodyScopeTests
             Assert.Empty(c.ApplicationIds);
         });
         Assert.Empty(mixed.RecordedArrivals);
-        Assert.Empty(shared.RecordedArrivals);
+        Assert.NotEmpty(shared.RecordedArrivals);
+        Assert.All(shared.RecordedArrivals.SelectMany(a => a.Cohorts), c => Assert.Null(c.ReceiptId));
         Assert.Equal(before, await f.Snapshot());
 
         var selection = await Command(f, 9002, 9012, 1, "BROAD-01", "u|a:810001");
