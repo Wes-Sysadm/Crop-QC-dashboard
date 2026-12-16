@@ -51,7 +51,7 @@
     "Path": "src/CropQc.Api/Services/ReceiptService.cs",
     "Classification": "Legacy OFF branch with canonical dispatcher",
     "Reason": "Reviewed ADR-008 adapter: live Receipts Admin on every existing-receipt update, entered reason/version, canonical metadata dispatcher while ON. Legacy metadata and its audit share SaveChanges. Ordinary creation and QC review permissions unchanged; no physical capability added.",
-    "Sha256": "3AAAEFD071AB0C0FC897A8A8C9FCF3A6FB5190380A85216E9523D1BA177D4321"
+    "Sha256": "8CD0C99A4D503E7D087B5F7F6B6650EE6D0BC5783B3497418AA4D192C0E20248"
   },
   {
     "Path": "src/CropQc.Data/CropQcDbContext.cs",
@@ -147,7 +147,7 @@
     "Path": "src/CropQc.Data/Inventory/InventoryCommandReceiptMetadata.cs",
     "Classification": "Canonical infrastructure",
     "Reason": "Canonical metadata writer retains exact expected identity/quantity/location, version, date-accounting and audit. ADR-008 removes API age limit and blocks date changes crossing recorded treatment membership. Never writes ledger, custody or treatment evidence.",
-    "Sha256": "3F81149305D76868D01A9DB36566C05F6ED68A8D8818DAF55E3F0C1D118C91DB"
+    "Sha256": "3A94EE9CA7BEFE3C56E422A72DD5D373B8CDD6AAC112309845048F341FB33C01"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryCommandReceiptReversal.cs",
@@ -296,8 +296,8 @@
   {
     "Path": "src/CropQc.Web/Controllers/ReceiptsController.cs",
     "Classification": "Nonphysical or read-only",
-    "Reason": "HTTP adapter delegates single Save to established commands. ModelState.Remove only drops omitted LotCode validation. Live Admin policy, antiforgery, failed-input retention; no physical write capability. Required numeric/date/version/key binding prevents inherited creation defaults becoming edit intent; ModelState only.",
-    "Sha256": "DA107E31A317B66EC57D0CA7748ABA3BF9AF2659AA7B5B8D9EEB3E1CE967DBEF"
+    "Reason": "HTTP adapter delegates single Save to established commands. ModelState.Remove only drops omitted LotCode validation. Resource policy checks saved sample classification and keeps physical edits Admin-only. Antiforgery and failed-input retention, no physical write capability. Required numeric/date/version/key binding prevents inherited creation defaults becoming edit intent; ModelState only.",
+    "Sha256": "3AEDD7C9387DE6C303F86359EF97A299C756D3EFE4C2D4D4128714A4B95809B9"
   },
   {
     "Path": "src/CropQc.Web/Controllers/QcStationController.cs",
@@ -308,8 +308,8 @@
   {
     "Path": "src/CropQc.Web/Program.cs",
     "Classification": "Host/CLI dispatch",
-    "Reason": "Host/CLI dispatch: reviewed Receipts edit policy now requires Admin and registers the non-writing ReceiptEditService dispatcher. Global canonical mode, maintenance entry points, physical fences and startup behavior unchanged.",
-    "Sha256": "BF7358E2AB9A3A14584DD6F4C48008C0C59D94F81792AA4AC5C90A7A05802A68"
+    "Reason": "Host/CLI dispatch registers resource authorization for ADR-011 sample edits. All physical receipt edits still require Receipts Admin. Global canonical mode, maintenance entry points, physical fences and startup behavior unchanged.",
+    "Sha256": "87BAAAF67FCEC93010B807C70BF0D7F0B90FF1DAC0F4AB8EFE44F249FB92AA36"
   },
   {
     "Path": "src/CropQc.Web/Services/ActualRun3ReportingIdentityCorrectionService.cs",
@@ -368,8 +368,8 @@
   {
     "Path": "src/CropQc.Web/Services/DashboardDataService.cs",
     "Classification": "Legacy OFF branch with canonical dispatcher",
-    "Reason": "Reviewed shared Dashboard/Rooms listing reads, filters, permissions and stable grower expansion keys. Existing authoritative snapshots, attention ranking and batched QC profiles are reused; canonical dispatch, destination selectors, export calculations and fenced legacy OFF writes are unchanged. No new physical writer or movement authorization.",
-    "Sha256": "9A392ECEFFBF3AC48A67D3350914AED8CF2DB785B78849C05E25C44ADBA505D0"
+    "Reason": "Checked non-posting receipt creation uses ReceiptEvidenceWriter. Checked non-posting receipt creation uses ReceiptEvidenceWriter. ADR-011 excludes sample quantities from physical receipt evidence and rejects generic sample edits. Reviewed shared Dashboard/Rooms listing reads, filters, permissions and stable grower expansion keys. Existing authoritative snapshots, attention ranking and batched QC profiles are reused; canonical dispatch, destination selectors, export calculations and fenced legacy OFF writes are unchanged. No new physical writer or movement authorization.",
+    "Sha256": "E549C13DEDE6C21CD248C01F25D09A6EACEC7BCC9562A96C3520B67C52F94C87"
   },
   {
     "Path": "src/CropQc.Web/Services/DatabaseStartupDiagnostics.cs",
@@ -513,13 +513,25 @@
     "Path": "src/CropQc.Web/Services/QcSummaryEmailComposer.cs",
     "Classification": "Nonphysical or read-only",
     "Reason": "Only metadata/report/QC/master-data writes or local collection construction; physical entity references are read-only. Runtime field/SQL guard remains active.",
-    "Sha256": "D713B2E74BA56D1059BCDB89D56A3D7EE104D88E8DE5DB46EEB7F07A5DD50902"
+    "Sha256": "E3D393921BD0F1F553FDF54109204AF8E2283E978062E7A8228D985BC919CFB5"
+  },
+  {
+    "Sha256": "3DB12987715D415428329FCCAE5E499AB09FD15E05E146C1BD1B83BF03E50302",
+    "Classification": "Nonphysical or read-only",
+    "Path": "src/CropQc.Web/Services/ReceiptEvidenceWriter.cs",
+    "Reason": "Transaction-local ADR-010 compatibility only for one new sample, a pending transfer with its lines or one authorized sample revision plus audit. No canonical capability. Migrated PostgreSQL tests retain custody, block older writers and place held stock."
+  },
+  {
+    "Path": "src/CropQc.Web/Services/SampleReceiptCorrection.cs",
+    "Classification": "Nonphysical or read-only",
+    "Reason": "ADR-011 permits only persisted Lot/Door Sample field changes plus an atomic audit. Live facility and edit checks, receipt and retry locks, contradictory physical-link rejection, no canonical capability. ReceiptEvidenceWriter verifies the non-posting change set under the ADR-010 fence. Cross-table snapshots cover both sample types.",
+    "Sha256": "5A0AF7478FE1AC19DEE2D77EE10E52210BDE794927BFA374A50480872090A653"
   },
   {
     "Path": "src/CropQc.Web/Services/ReceiptInventoryOverrideService.cs",
     "Classification": "Legacy OFF branch with canonical dispatcher",
     "Reason": "Removes receiver quantity permission exception under ADR-008. Existing Admin authorization, input validation and canonical dispatcher retained. No new physical writer or weakened origin/custody/treatment guard.",
-    "Sha256": "B6155F05F71EE6C4549188E3C35B01163D098FC311CA000F54358B8C47AEB1DC"
+    "Sha256": "92F8B307B212553559960BB7EE34FA2AC11E202526D2F098AAF00FBE56378506"
   },
   {
     "Path": "src/CropQc.Web/Services/ReceiptPurgeService.cs",

@@ -342,6 +342,7 @@ public sealed class ReceiptsController(
     public async Task<IActionResult> Edit(long id, CancellationToken cancellationToken)
     {
         var model = await dataService.GetReceiptEditAsync(id, cancellationToken);
+        if (SampleReceiptCorrection.IsSample(model.Form.ReceiptType)) return View(model);
         model.CanCorrectInventoryIdentity = await userAccessService.HasAccessAsync(
             User, ApplicationAreas.Receipts, PageAccessLevel.Admin, cancellationToken);
         model.CanAdminOverride = model.CanCorrectInventoryIdentity;
@@ -380,8 +381,11 @@ public sealed class ReceiptsController(
         var model = await dataService.GetReceiptEditAsync(id, cancellationToken);
         model.OriginalForm = model.Form;
         model.Form = form;
-        model.CanAdminOverride = model.CanCorrectInventoryIdentity = true;
-        model.AdminOverridePreview = await receiptInventoryOverrideService.GetPreviewAsync(id, cancellationToken);
+        if (!SampleReceiptCorrection.IsSample(model.OriginalForm.ReceiptType))
+        {
+            model.CanAdminOverride = model.CanCorrectInventoryIdentity = true;
+            model.AdminOverridePreview = await receiptInventoryOverrideService.GetPreviewAsync(id, cancellationToken);
+        }
         model.DataWarning = result.Error;
         Response.StatusCode = result.IsConflict ? StatusCodes.Status409Conflict : StatusCodes.Status400BadRequest;
         return View("Edit", model);

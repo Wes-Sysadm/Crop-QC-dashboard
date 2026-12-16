@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "specificationVersion": "1.4.0",
+  "specificationVersion": "1.5.0",
   "rules": [
     {
       "id": "INV-001",
@@ -621,6 +621,8 @@
     {
       "id": "REC-001",
       "code": [
+        "src/CropQc.Web/Services/SampleReceiptCorrection.cs",
+        "src/CropQc.Web/Views/Receipts/_SampleCorrection.cshtml",
         "src/CropQc.Data/Inventory/InventoryCommandReceiptChanges.cs",
         "src/CropQc.Web/Services/ReceiptEditService.cs",
         "src/CropQc.Data/Authentication/OperatorSession.cs",
@@ -630,6 +632,36 @@
         "src/CropQc.Data/Inventory/HistoricalReceiptRoomEvidence.cs"
       ],
       "tests": [
+        {
+          "type": "CropQc.Api.Tests.SampleReceiptCorrectionTests",
+          "member": "One_save_preserves_every_physical_row_and_reassigns_live_QC_once",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.SampleReceiptCorrectionTests",
+          "member": "Sample_edit_needs_explicit_permission_and_facility",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.SampleReceiptCorrectionTests",
+          "member": "Individual_fields_and_concurrent_retry_preserve_stock_and_version",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.SampleReceiptCorrectionTests",
+          "member": "Deny_forgery_conflicting_origin_bad_master_and_atomic_audit_failure",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.SampleReceiptCorrectionTests",
+          "member": "Persisted_sample_dispatch_precedes_inventory_and_has_no_physical_writer",
+          "kind": "structural",
+          "required": true
+        },
         {
           "type": "CropQc.Api.Tests.CanonicalReceiptCorrectionWorkflowTests",
           "member": "Quantity_correction_and_void_change_only_exact_receipt_stock_with_atomic_audits_and_replay",
@@ -697,7 +729,7 @@
           "required": true
         }
       ],
-      "gap": "PR #283 resolved the four prior identity failures; #282 retains its authority/ownership/restoration assertions and adds the integrated Admin HTTP boundary. Mixed-kind corrections still require a separately reviewed composite command. Exact-candidate production-shaped release/rollback rehearsal remains mandatory."
+      "gap": "PR #283 resolved the four prior identity failures; #282 retains its authority/ownership/restoration assertions and adds the integrated Admin HTTP boundary. ADR-011 allows a single reviewed composite command for eligible non-inventory samples. Mixed physical corrections remain restricted. Exact-candidate production-shaped release/rollback rehearsal remains mandatory."
     },
     {
       "id": "REC-002",
@@ -1013,6 +1045,7 @@
     {
       "id": "QC-001",
       "code": [
+        "src/CropQc.Web/Services/SampleReceiptCorrection.cs",
         "src/CropQc.Web/Services/DashboardDataService.RoomQuality.cs",
         "src/CropQc.Web/Services/CanonicalQcFruitIdentity.cs",
         "src/CropQc.Web/Services/DashboardDataService.RoomExport.cs",

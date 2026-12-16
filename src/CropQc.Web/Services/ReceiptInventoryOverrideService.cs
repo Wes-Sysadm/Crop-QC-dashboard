@@ -139,6 +139,8 @@ public sealed partial class ReceiptInventoryOverrideService(
     {
         var authorizationError = await AuthorizeAsync(principal, cancellationToken);
         if (authorizationError is not null) return authorizationError;
+        if (await dbContext.Receipts.AnyAsync(x => x.Id == form.Id && (x.ReceiptType == "Lot sample" || x.ReceiptType == "Door sample"), cancellationToken))
+            return Failed("Use Edit Receipt to correct a non-inventory sample.");
         var inputError = ValidateCommon(form.OperationKey, form.Reason, form.ConfirmInventoryChange);
         if (inputError is not null) return Failed(inputError);
         if (dbContext.CanonicalInventoryEnabled)

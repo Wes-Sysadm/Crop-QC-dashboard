@@ -22,6 +22,12 @@
     <p class="notice warning">@error</p>
 }
 
+@if (SampleReceiptCorrection.IsSample(original.ReceiptType))
+{
+    <partial name="_SampleCorrection" model="Model" />
+    return;
+}
+
 <section class="panel">
     <form class="form-grid" method="post" action="/Receipts/@form.Id/Edit">
         @Html.AntiForgeryToken()
