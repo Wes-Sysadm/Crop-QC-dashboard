@@ -88,6 +88,8 @@ public sealed record InventoryAvailabilityResult(string PositionKey, InventoryId
     ImmutableArray<InventoryBlocker> Blockers, InventoryReadWatermark Watermark,
     ImmutableArray<InventoryCustodyAllocation> CustodyAllocations = default)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public InventoryPositionEvidence? PackingEvidence { get; init; }
     public bool HasAccountingAllocation { get; init; }
     public ImmutableArray<PackingPortion> Placements { get; init; } = [];
     public ImmutableArray<string> ReplayDiagnostics { get; init; } = [];
@@ -114,6 +116,7 @@ public sealed record InventoryLedgerEvidence(long Id, int Quantity, string Kind,
     public string? OperationKey { get; init; }
     public DateTimeOffset? PhysicalPlacementAt { get; init; }
     public bool UnverifiedPlacement { get; init; }
+    public bool VoidedRunLeg { get; init; }
     public bool ActivePacking { get; init; }
     public PackingSlice? Packing { get; init; }
     public int InvariantVersion { get; init; }

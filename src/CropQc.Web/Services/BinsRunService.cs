@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using CropQc.Data;
 using CropQc.Data.Entities;
+using CropQc.Data.Inventory;
 using CropQc.Shared.Time;
 using CropQc.Web.Models;
 using Microsoft.EntityFrameworkCore;
@@ -183,7 +184,10 @@ public sealed partial class BinsRunService(
         IReadOnlyDictionary<string, LotSampleDistribution> sampleData = isActualSection
             ? new Dictionary<string, LotSampleDistribution>(StringComparer.OrdinalIgnoreCase)
             : await GetLatestSampleDataByLotAsync(currentSnapshots, cancellationToken);
-        var options = await BuildAvailableInventoryOptionsAsync(currentSnapshots, sampleData, editInventoryRows, cancellationToken, legacyEdit?.Id);
+        var packingAt = filter.PackingAt ?? (filter.EditActualRunId is long editing
+            ? await dbContext.ActualRuns.AsNoTracking().Where(x => x.Id == editing).Select(x => (DateTimeOffset?)x.RunAt).SingleOrDefaultAsync(cancellationToken)
+            : null) ?? BusinessTime.UtcNow;
+        var options = await BuildAvailableInventoryOptionsAsync(currentSnapshots, sampleData, editInventoryRows, cancellationToken, legacyEdit?.Id, packingAt);
         var selectedOption = options.FirstOrDefault(x => string.Equals(x.InventoryKey, filter.SourceKey, StringComparison.OrdinalIgnoreCase))
             ?? options.FirstOrDefault();
         var roomSummary = isActualSection || filter.RoomId is null
@@ -227,7 +231,7 @@ public sealed partial class BinsRunService(
         {
             Id = editRun?.Id,
             ConcurrencyVersion = editRun?.ConcurrencyVersion ?? 0,
-            RunAt = editRun?.RunAt ?? DateTimeOffset.UtcNow,
+            RunAt = packingAt,
             RunProjectionId = editRun?.RunProjectionId,
             RunFacilityWarehouseId = editRun?.RunFacilityWarehouseId ?? forcedFacility?.Id,
             SalesDeskId = editRun?.SalesDeskId,
@@ -397,6 +401,7 @@ public sealed partial class BinsRunService(
             && await userAccessService.HasAccessAsync(user, ApplicationAreas.ActualRuns, PageAccessLevel.Admin, cancellationToken);
         run.CanCorrectDetails = run.Status == ActualRunStatuses.Active
             && await userAccessService.HasAccessAsync(user, ApplicationAreas.ActualRuns, PageAccessLevel.Admin, cancellationToken);
+        run.RequiresPackingReview = dbContext.CanonicalInventoryEnabled;
         run.CanCorrectRunLines = run.CanCorrectDetails;
         var growerResolver = await (canonicalGrowerService ?? new CanonicalGrowerService(dbContext)).LoadResolutionSetAsync(cancellationToken);
         run.DetailCorrections = await dbContext.ActualRunDetailCorrections.AsNoTracking()
@@ -877,8 +882,20 @@ public sealed partial class BinsRunService(
         return null;
     }
 
+    private bool AcceptPreview(ActualRunForm form)
+    {
+        if (form.PreviewAt is not { } at) return true; // Older explicit-slice clients.
+        if (form.RunAt != at && (form.RunAt.Ticks % TimeSpan.TicksPerMinute != 0
+            || BusinessTime.FormatPacificInput(form.RunAt) != BusinessTime.FormatPacificInput(at))) return false;
+        // datetime-local displays minutes. Keep the exact reviewed instant, including
+        // sub-minute receipt/application boundaries and repeated Pacific hours.
+        form.RunAt = at.ToUniversalTime();
+        return true;
+    }
+
     public async Task<string?> CreateActualRunAsync(ActualRunForm form, ClaimsPrincipal user, CancellationToken cancellationToken)
     {
+        if (!AcceptPreview(form)) return "Packing time changed. Refresh the allocation before saving.";
         if (!await userAccessService.HasAccessAsync(user, ApplicationAreas.ActualRuns, PageAccessLevel.Edit, cancellationToken))
         {
             return "Actual Run Create access is required to record an Actual Run.";
@@ -892,6 +909,7 @@ public sealed partial class BinsRunService(
 
     public async Task<string?> UpdateActualRunAsync(long id, ActualRunForm form, ClaimsPrincipal user, CancellationToken cancellationToken)
     {
+        if (!AcceptPreview(form)) return "Packing time changed. Refresh the allocation before saving.";
         if (!await userAccessService.HasAccessAsync(user, ApplicationAreas.ActualRuns, PageAccessLevel.Admin, cancellationToken))
         {
             return "Actual Run Admin access is required to correct an Actual Run.";
@@ -900,6 +918,7 @@ public sealed partial class BinsRunService(
         form.Id = id;
         form.RunProjectionId = null;
         if (dbContext.CanonicalInventoryEnabled && (await dbContext.InventoryCommands.AsNoTracking().AnyAsync(x => x.OperationKey == form.OperationKey, cancellationToken)
+            || !await dbContext.ActualRuns.AnyAsync(r => r.Id == id && r.RunAt == form.RunAt, cancellationToken)
             || await HasActualRunLineChangesAsync(id, form.Lines, cancellationToken)))
             return await SaveCanonicalActualRunAsync(form, user, cancellationToken);
         if (!string.IsNullOrWhiteSpace(form.OperationKey)
@@ -1049,6 +1068,8 @@ public sealed partial class BinsRunService(
         if (run.Status != ActualRunStatuses.Active) return new("Only an active Actual Run can have its details corrected.");
         if (run.ConcurrencyVersion != form.ConcurrencyVersion)
             return new("Conflict detected: this Actual Run changed. Reload before correcting its details.");
+        if (dbContext.CanonicalInventoryEnabled && run.RunAt != newRunAt)
+            return new("Use Correct Run Lines to revalidate inventory at the new packing time.");
         if (run.RunAt == newRunAt && string.Equals(run.Notes, notes, StringComparison.Ordinal))
             return new("No run details changed.");
 
@@ -1883,6 +1904,7 @@ public sealed partial class BinsRunService(
             .Select(x => new
             {
                 x.Id,
+                x.InventoryAdjustmentId,
                 x.WarehouseId,
                 x.RoomId,
                 x.CropYear,
@@ -1894,6 +1916,19 @@ public sealed partial class BinsRunService(
                 x.BinsRun
             })
             .ToListAsync(cancellationToken);
+        if (dbContext.CanonicalInventoryEnabled)
+        {
+            if (submittedLines.Any(l => l.PackingMode is "Manual" or "Automatic" or "Legacy"
+                && l.Allocation != null && (l.Allocation.Values.Any(n => n < 0) || l.Allocation.Values.Sum(n => (long)n) != l.BinsRun)))
+                return true;
+            var packing = await InventoryEvidenceLoader.ReadPackingAsync(dbContext, activeEntries.Select(e => e.InventoryAdjustmentId), cancellationToken);
+            foreach (var entry in activeEntries)
+            {
+                var key = LedgerInventoryKey(entry.WarehouseId, entry.RoomId, entry.CropYear, entry.LotNumber, entry.Variety, entry.FruitProfileId, entry.GrowerLotId);
+                var method = packing.TryGetValue(entry.InventoryAdjustmentId, out var saved) ? saved.Method : "Legacy";
+                if (submittedLines.Any(l => l.InventoryKey == key && (l.PackingMode ?? "Legacy") != method)) return true;
+            }
+        }
         var entryIds = activeEntries.Select(x => x.Id).ToList();
         var sourceSegmentRows = await dbContext.TreatmentLineageMovements.AsNoTracking()
             .Where(x => x.BinsRunEntryId != null
@@ -2359,10 +2394,10 @@ public sealed partial class BinsRunService(
         IReadOnlyList<InventorySnapshot> snapshots,
         IReadOnlyDictionary<string, LotSampleDistribution> sampleData,
         IReadOnlyList<BinsRunEntry> activeActualRunEntries,
-        CancellationToken cancellationToken, long? correctingLegacyEntryId = null)
+        CancellationToken cancellationToken, long? correctingLegacyEntryId = null, DateTimeOffset? packingAt = null)
     {
         if (dbContext.CanonicalInventoryEnabled)
-            return await BuildCanonicalRunOptionsAsync(snapshots, sampleData, cancellationToken, activeActualRunEntries.FirstOrDefault()?.ActualRunId, correctingLegacyEntryId);
+            return await BuildCanonicalRunOptionsAsync(snapshots, sampleData, cancellationToken, activeActualRunEntries.FirstOrDefault()?.ActualRunId, correctingLegacyEntryId, packingAt);
         var options = new List<BinsRunInventoryOptionViewModel>();
         var roomIds = snapshots.Select(x => x.RoomId).Distinct().ToList();
         var sealedRoomIds = await dbContext.Rooms.AsNoTracking()

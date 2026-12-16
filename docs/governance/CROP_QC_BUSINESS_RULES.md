@@ -1,6 +1,6 @@
 # Crop QC business rules
 
-Specification version: **1.5.0**. ADR-011 records Wes Cusick’s 2026-12-16 approval of automatic Actual Run LIFO with manual override. Effective on adoption on main. The separate 1.4.0 proposal in PR #293 remains independent. ADR-009 direct transfers, ADR-008 receipt permissions and ADR-007 release safeguards remain unchanged. See the [change procedure](CHANGE_PROCEDURE.md) and [traceability](traceability.json).
+Specification version: **1.6.0**. ADR-012 records Wes Cusick’s 2026-12-16 approval of automatic Actual Run LIFO with manual override. Effective on adoption on main. PR #293 proposes 1.4.0 / decision 010 and PR #295 proposes 1.5.0 / decision 011. Confirm adoption order and reconcile identifiers before integration. ADR-009 direct transfers, ADR-008 receipt permissions and ADR-007 release safeguards remain unchanged. See the [change procedure](CHANGE_PROCEDURE.md) and [traceability](traceability.json).
 
 This is the single normative business-rule catalog. Existing inventory phase documents remain detailed technical contracts and historical evidence, not competing business-policy owners. Their dated implementation/release status is not current production status. A more specific compatible constraint still applies; contradictions require resolution, not a silent override.
 
@@ -49,11 +49,15 @@ Only fruit present at the recorded application is treated. Treatment does not li
 
 Splits, merges, moves, custody changes, corrections and consumption preserve applicable application/movement lineage. No treatment leaks between unrelated branches. Balanced quantities alone do not prove treatment membership. Reversal preserves original application/source/movement evidence.
 
-### Actual Run packing allocation (ADR-011)
+### Actual Run packing allocation (ADR-012)
 
 Previously operators supplied individual treatment quantities. For a supported room, crop, grower lot, variety and production identity, accept one whole-bin total. Default to Last In, First Out (LIFO) by supported physical placement into that room. A transfer uses its destination arrival. Preserve distinct arrivals, including those of the same treatment. Applications, metadata edits, recording time and subsequent reversals never establish a new physical arrival. Keep the effective run time separate from the entry time.
 
 Show eligible, requested, proposed and remaining quantities. Allow a known manual split within proven groups only. If indistinguishable placements could change which treatment is consumed, require that split or additional evidence. A full tier can be taken without choosing among its members. Neither mode can fill a gap in quantity, identity, custody or treatment proof. Independently validate all groups, limits, total and freshness in the authoritative transaction. Commit the complete run, movements, mode, accounting portions, revision and audit together. Reverse the exact recorded allocation once before revising. Label accounting allocations separately from verified physical observations. Preserve earlier explicit selections and their evidence.
+
+Wes Cusick approved two additional decisions in the December 16, 2026 PR #296 continuation, sections 1–2. Previously allocation could use present stock and an edit could infer Manual from a mixed row. Both modes must use physical room eligibility, placement order and treatment **at effective packing time**, including supported late-recorded placements. Refresh the preview on time changes. Independently check the full recorded custody and surviving quantities. A later commitment or application that conflicts with the proposed portions requires event-specific reconciliation. Never substitute an older tier, inherit a later application, spend historical stock twice or rewrite a subsequent transaction.
+
+On an unrelated edit retain the exact allocation and its established method. Recalculate Automatic on quantity, source or effective time changes. Keep Manual quantities until deliberately revised and require the new total to reconcile against eligible groups. Audit intentional method changes even at identical quantities, with prior and revised evidence, actor and reason. Leave an undocumented historical method unknown. A linked reversal restores the committed portions once, without rerunning LIFO.
 
 ## REC-001 — Receipt correction history
 

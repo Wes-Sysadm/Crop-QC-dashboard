@@ -163,9 +163,10 @@ public sealed partial class InventoryEvidenceLoader(CropQcDbContext db) : IInven
             else unverified.Add(leg.Id);
         }
         var runParents = await db.BinsRunEntries.AsNoTracking().Where(x => adjustmentIds.Contains(x.InventoryAdjustmentId))
-            .Select(x => new { x.Id, x.InventoryAdjustmentId, x.TreatmentSummarySnapshot, x.IsReversed }).ToListAsync(ct);
+            .Select(x => new { x.Id, x.InventoryAdjustmentId, x.TreatmentSummarySnapshot, x.IsReversed, x.ReversesBinsRunEntryId }).ToListAsync(ct);
         var packing = await ReadPackingAsync(db, runParents.Where(x => x.TreatmentSummarySnapshot != null)
             .Select(x => x.InventoryAdjustmentId), ct);
+        var voided = runParents.Where(x => x.IsReversed || x.ReversesBinsRunEntryId != null).Select(x => x.InventoryAdjustmentId).ToHashSet();
         var activePacking = runParents.Where(x => !x.IsReversed && packing.ContainsKey(x.InventoryAdjustmentId))
             .Select(x => x.InventoryAdjustmentId).ToHashSet();
         var entryByAdjustment = runParents.GroupBy(x => x.InventoryAdjustmentId).Where(x => x.Count() == 1)
@@ -212,6 +213,7 @@ public sealed partial class InventoryEvidenceLoader(CropQcDbContext db) : IInven
                 OperationKey = x.InventoryOperationKey,
                 InvariantVersion = x.InventoryInvariantVersion,
                 Packing = packing.GetValueOrDefault(x.Id),
+                VoidedRunLeg = voided.Contains(x.Id),
                 ActivePacking = activePacking.Contains(x.Id),
                 PhysicalPlacementAt = placementTimes.TryGetValue(x.Id, out var placed) ? placed : null,
                 UnverifiedPlacement = unverified.Contains(x.Id)
@@ -341,7 +343,7 @@ public sealed partial class InventoryEvidenceLoader(CropQcDbContext db) : IInven
     private static string N(string? x) => (x ?? "").Trim().ToUpperInvariant();
     private static InventoryReadWatermark Watermark<T>(T evidence, string consistency, ImmutableArray<InventoryVersion> versions) =>
         new(Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(evidence))), consistency, versions);
-    internal static async Task<Dictionary<long, PackingSlice>> ReadPackingAsync(CropQcDbContext db, IEnumerable<long> ids, CancellationToken ct)
+    public static async Task<Dictionary<long, PackingSlice>> ReadPackingAsync(CropQcDbContext db, IEnumerable<long> ids, CancellationToken ct)
     {
         var keys = ids.Select(id => $"packing:{id}").Distinct().ToArray();
         if (keys.Length == 0) return [];

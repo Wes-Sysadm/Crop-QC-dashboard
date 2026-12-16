@@ -14,6 +14,20 @@ public sealed partial class InventoryCommandExecutor
             "Recorded custody or treatment allocation is incomplete; projection reconstruction is not authorized.");
         var origin = await InventoryOriginGuard.ValidateAsync(db, [evidence], now, ct);
         Require(origin == null, origin ?? "Origin validation failed.");
+        // A revision is both a restoration destination and a consumption source.
+        // Keep existing segment IDs when the restored projections already match
+        // every replayed receipt, application and quantity. Destination validation
+        // can then verify each original row against its exact outgoing movements.
+        if (command.Kind == InventoryCommandKind.ReviseRun)
+        {
+            var live = evidence.Projections.Where(p => p.Disposition == "Current" && p.Quantity != 0).ToArray();
+            var groups = replay.Cohorts.GroupBy(c => (c.ReceiptId, c.Signature, c.State)).ToArray();
+            if (live.All(p => p.ExactIdentity && p.RawKey == evidence.Identity.Key && p.Quantity > 0)
+                && live.Sum(p => p.Quantity) == evidence.AuthoritativeQuantity
+                && groups.All(g => live.Where(p => (p.ReceiptId, p.Signature, p.State) == g.Key
+                    && p.ApplicationIds.Order().SequenceEqual(g.First().ApplicationIds.Order())).Sum(p => p.Quantity) == g.Sum(c => c.Quantity)))
+                return;
+        }
         var ids = evidence.Projections.Where(x => x.Disposition == "Current").Select(x => x.Id).ToArray();
         var rows = await db.TreatmentLineageSegments.Include(x => x.Applications).Where(x => ids.Contains(x.Id)).ToListAsync(ct);
         Require(rows.Count == ids.Length, "Recorded reconstruction projection disappeared.", InventoryCommandStatus.Stale);

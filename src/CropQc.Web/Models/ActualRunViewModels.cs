@@ -8,6 +8,7 @@ public sealed class ActualRunDetailUnavailableViewModel
 
 public sealed class ActualRunDetailViewModel
 {
+    public bool RequiresPackingReview { get; set; }
     public long Id { get; set; }
     public string Status { get; set; } = "";
     public int RevisionNumber { get; set; }

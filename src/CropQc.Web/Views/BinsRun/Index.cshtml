@@ -1472,8 +1472,9 @@ else
                                     && (plan != null || l.TreatmentSignature == option.TreatmentSignature && l.TreatmentSegmentId == option.TreatmentSegmentId)).ToArray();
                                 var isSelected = edits.Length > 0;
                                 var previous = edits.Sum(l => l.BinsRun);
+                                var method = isSelected ? option.CommittedMethod ?? "Legacy" : "Automatic";
                                 var effectiveAvailable = groups.Sum(g => g.CurrentBins) + (isSelected && !Model.InventoryIncludesOwnRunRestoration ? previous : 0);
-                                <tr data-actual-run-row data-packing="@(plan == null ? "" : System.Text.Json.JsonSerializer.Serialize(plan.Tiers.Select(t => t.Portions.Select(p => new { p.Signature, p.Quantity }))))" data-current-bins="@effectiveAvailable" class="@(option.IsRoomSealed || !option.IsAvailable ? "sealed-inventory-row" : "")">
+                                <tr data-actual-run-row data-packing="@(plan == null ? "" : System.Text.Json.JsonSerializer.Serialize(plan.Tiers.Select(t => t.Portions.Select(p => new { p.Signature, p.Quantity, Limit = plan.Limit(p) }))))" data-conflict="@plan?.Conflict" data-method="@method" data-prior="@previous" data-current-bins="@effectiveAvailable" class="@(option.IsRoomSealed || !option.IsAvailable ? "sealed-inventory-row" : "")">
                                     <td>
                                         <input type="checkbox" data-actual-line-toggle aria-label="Include @option.Room @option.Lot" checked="@isSelected" disabled="@(option.IsRoomSealed || !option.IsAvailable)" />
                                         <input type="hidden" name="Lines.Index" value="@i" data-actual-line-field disabled="@(!isSelected)" />
@@ -1492,32 +1493,26 @@ else
                                     <td>
                                         @if (plan != null && option.IsAvailable)
                                         {
-                                            @if (groups.Length > 1)
-                                            {
-                                                <label>Allocation
-                                                    <select name="Lines[@i].PackingMode" data-packing-mode data-actual-line-field disabled="@(!isSelected)">
-                                                        <option value="Automatic">Automatic LIFO</option>
-                                                        <option value="Manual" selected="@isSelected">Manual split</option>
-                                                    </select>
-                                                </label>
-                                            }
-                                            else
-                                            {
-                                                <input type="hidden" name="Lines[@i].PackingMode" value="Automatic" data-actual-line-field disabled="@(!isSelected)" />
-                                            }
+                                            <label>Allocation
+                                                <select name="Lines[@i].PackingMode" data-packing-mode data-actual-line-field disabled="@(!isSelected)">
+                                                    @if (method == "Legacy")
+                                                    {
+                                                        <option value="Legacy" selected>Historical explicit split · method unknown</option>
+                                                    }
+                                                    <option value="Automatic" selected="@(method == "Automatic")">Automatic LIFO</option>
+                                                    <option value="Manual" selected="@(method == "Manual")">Manual split</option>
+                                                </select>
+                                            </label>
                                             @foreach (var group in groups)
                                             {
                                                 var prior = edits.Where(e => e.TreatmentSignature == group.TreatmentSignature).Sum(e => e.BinsRun);
                                                 <div>
                                                     <label>@group.TreatmentLabel
                                                         @if (group.TreatmentSignature.StartsWith("u|a:", StringComparison.Ordinal)) { <span> · application @group.TreatmentSignature.Substring(4)</span> }
-                                                        · @group.CurrentBins available
-                                                        @if (groups.Length > 1)
-                                                        {
+                                                        · <span data-eligible="@group.TreatmentSignature">@plan.Tiers.SelectMany(t => t.Portions).Where(p => p.Signature == group.TreatmentSignature).Sum(plan.Limit)</span> eligible
                                                             <input class="compact-number" type="number" min="0" max="@group.CurrentBins" step="1"
                                                                    name="Lines[@i].Allocation[@group.TreatmentSignature]" value="@prior"
                                                                    data-split="@group.TreatmentSignature" disabled="@(!isSelected)" required />
-                                                        }
                                                     </label>
                                                     <small data-proposal="@group.TreatmentSignature"></small>
                                                 </div>
@@ -1550,7 +1545,12 @@ else
                             </tbody>
                         </table>
                     </div>
-                    <label class="field">Run date/time
+                    @if (packingRows.Any(g => g.First().PackingPlan != null))
+                    {
+                        <input type="hidden" name="PreviewAt" value="@Model.ActualRunForm.RunAt.ToString("O")" />
+                        <span role="status" data-preview-status></span>
+                    }
+                    <label class="field">Run date/time (Pacific)
                         <input type="datetime-local" name="RunAt" value="@BusinessTime.FormatPacificInput(Model.ActualRunForm.RunAt)" required />
                     </label>
                     <label class="field wide">Notes
@@ -2189,57 +2189,63 @@ else
         };
         runFacilitySelect?.addEventListener("change", updateSalesDeskRequirement);
         updateSalesDeskRequirement();
+        const packingTime = actualRunForm?.querySelector('[name="RunAt"]');
+        const previewAt = actualRunForm?.querySelector('[name="PreviewAt"]');
+        const originalTime = packingTime?.value;
+        const originalPreview = previewAt?.value;
+        const rows = Array.from(document.querySelectorAll("[data-actual-run-row]"));
         const updateActualRunRow = (row) => {
-            const toggle = row.querySelector("[data-actual-line-toggle]");
-            const selected = Boolean(toggle?.checked);
-            row.querySelectorAll("[data-actual-line-field]").forEach((field) => {
-                field.disabled = !selected;
-            });
-            const available = Number(row.dataset.currentBins || 0);
+            const selected = Boolean(row.querySelector("[data-actual-line-toggle]")?.checked);
+            row.querySelectorAll("[data-actual-line-field]").forEach(field => field.disabled = !selected);
             const binsInput = row.querySelector("[data-bins-pulled]");
             const requested = selected ? Number(binsInput?.value || 0) : 0;
-            const remaining = available - (Number.isFinite(requested) ? requested : 0);
-            const balance = row.querySelector("[data-projected-balance]");
+            const remaining = Number(row.dataset.currentBins) - requested;
+            row.querySelector("[data-projected-balance]").textContent = String(remaining);
             const shortage = row.querySelector("[data-shortage-status]");
-            if (balance) balance.textContent = String(remaining);
-            if (shortage) {
-                const shortageBins = Math.max(0, -remaining);
-                shortage.textContent = shortageBins > 0
-                    ? `${shortageBins} bins — reconciliation required`
-                    : "None";
-                shortage.classList.toggle("text-danger", shortageBins > 0);
-            }
+            shortage.textContent = remaining < 0 ? -remaining + " bins — reconciliation required" : "None";
+            shortage.classList.toggle("text-danger", remaining < 0);
             if (row.dataset.packing) {
-                const manual = row.querySelector("[data-packing-mode]")?.value === "Manual";
+                const mode = row.querySelector("[data-packing-mode]")?.value;
+                const manual = mode === "Manual";
+                const preserve = selected && mode === row.dataset.method && packingTime.value === originalTime
+                    && requested === Number(row.dataset.prior) && !row.dataset.recalculate;
                 const fields = Array.from(row.querySelectorAll("[data-split]"));
+                const tiers = JSON.parse(row.dataset.packing);
                 const proposed = new Map();
                 let left = requested;
-                let ambiguous = false;
-                for (const tier of JSON.parse(row.dataset.packing)) {
-                    if (left <= 0) break;
+                let problem = "";
+                for (const tier of tiers) {
+                    if (left <= 0 || mode !== "Automatic" || preserve) break;
                     if (new Set(tier.map(p => p.Signature)).size > 1 && left < tier.reduce((n,p) => n + p.Quantity, 0)) {
-                        ambiguous = true;
+                        problem = "Placement order is unresolved. Use a known manual split or review arrivals.";
                         break;
                     }
                     for (const part of tier) {
                         const take = Math.min(left, part.Quantity);
+                        if (take > part.Limit) problem = row.dataset.conflict;
                         proposed.set(part.Signature, (proposed.get(part.Signature) || 0) + take);
                         left -= take;
                     }
                 }
                 for (const field of fields) {
+                    const key = field.dataset.split;
+                    const eligible = tiers.flat().filter(p => p.Signature === key).reduce((n,p) => n + p.Limit, 0);
                     field.disabled = !selected;
                     field.readOnly = !manual;
-                    if (!manual) field.value = ambiguous ? "" : String(proposed.get(field.dataset.split) || 0);
+                    if (mode === "Automatic") field.value = preserve ? field.defaultValue : String(proposed.get(key) || 0);
+                    if (mode === "Legacy") field.value = field.defaultValue;
+                    if (selected && !preserve && Number(field.value) > eligible)
+                        problem = row.dataset.conflict || "Quantity exceeds eligible inventory.";
+                    field.closest("label").querySelector("[data-eligible]").textContent = String(eligible);
                 }
                 for (const label of row.querySelectorAll("[data-proposal]")) {
-                    label.textContent = selected && !ambiguous ? "LIFO proposes " + (proposed.get(label.dataset.proposal) || 0) : "";
+                    label.textContent = selected && !problem && mode === "Automatic"
+                        ? (preserve ? "Committed " : "LIFO proposes ") + fields.find(f => f.dataset.split === label.dataset.proposal).value : "";
                 }
-                let problem = "";
-                if (selected && remaining < 0) problem = "Reduce the quantity or reconcile inventory before packing.";
-                else if (selected && !manual && ambiguous) problem = "Placement order is unresolved. Use a known manual split or review arrivals.";
-                else if (selected && manual && fields.reduce((n,f) => n + Number(f.value), 0) !== requested)
-                    problem = "Manual quantities must add up to " + requested + ".";
+                if (selected && !preserve && mode === "Legacy") problem = "Choose an allocation method for the revised quantities or packing time.";
+                if (selected && !problem && fields.reduce((n,f) => n + Number(f.value), 0) !== requested)
+                    problem = manual ? "Manual quantities must add up to " + requested + "."
+                        : row.dataset.conflict || "Reduce the quantity or reconcile inventory before packing.";
                 binsInput.required = selected;
                 binsInput.setCustomValidity(problem);
                 const message = row.querySelector("[data-allocation-message]");
@@ -2247,18 +2253,48 @@ else
             }
             row.classList.toggle("selected", selected);
         };
-        document.querySelectorAll("[data-actual-run-row]").forEach((row) => {
-            row.querySelector("[data-actual-line-toggle]")?.addEventListener("change", () => updateActualRunRow(row));
-            const mode = row.querySelector("[data-packing-mode]");
-            let operatorChoice = false;
-            row.querySelector("[data-bins-pulled]")?.addEventListener("input", () => {
-                if (mode && !operatorChoice) mode.value = "Automatic";
-                updateActualRunRow(row);
+        for (const row of rows) {
+            const refresh = () => updateActualRunRow(row);
+            row.querySelector("[data-actual-line-toggle]")?.addEventListener("change", refresh);
+            row.querySelector("[data-bins-pulled]")?.addEventListener("input", refresh);
+            row.querySelector("[data-packing-mode]")?.addEventListener("change", () => {
+                row.dataset.recalculate = "true";
+                refresh();
             });
-            const chooseSplit = () => { operatorChoice = true; updateActualRunRow(row); };
-            mode?.addEventListener("change", chooseSplit);
-            row.querySelectorAll("[data-split]").forEach(field => field.addEventListener("input", chooseSplit));
-            updateActualRunRow(row);
+            row.querySelectorAll("[data-split]").forEach(field => field.addEventListener("input", refresh));
+            refresh();
+        }
+        let generation = 0;
+        if (previewAt) packingTime.addEventListener("input", async () => {
+            const ticket = ++generation;
+            const status = actualRunForm.querySelector("[data-preview-status]");
+            const pending = message => { packingTime.setCustomValidity(message); status.textContent = message; };
+            pending("Refreshing packing eligibility…");
+            previewAt.value = "";
+            if (!packingTime.value) return;
+            try {
+                const url = new URL(location.href);
+                url.searchParams.set("PackingAt", packingTime.value === originalTime ? originalPreview : packingTime.value);
+                const response = await fetch(url, { cache: "no-store" });
+                const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+                if (ticket !== generation) return;
+                const next = doc.querySelector("[data-actual-run-form]");
+                if (!response.ok || next?.querySelector('[name="RunAt"]')?.value !== packingTime.value) throw Error();
+                const byKey = new Map(Array.from(next.querySelectorAll("[data-actual-run-row]"),
+                    r => [r.querySelector('[name$=".InventoryKey"]').value, r]));
+                for (const row of rows.filter(r => r.dataset.packing)) {
+                    const updated = byKey.get(row.querySelector('[name$=".InventoryKey"]').value);
+                    if (!updated || updated.querySelector('[name$=".CanonicalFingerprint"]').value !==
+                        row.querySelector('[name$=".CanonicalFingerprint"]').value) throw Error();
+                    row.dataset.packing = updated.dataset.packing;
+                    row.dataset.conflict = updated.dataset.conflict || "";
+                    updateActualRunRow(row);
+                }
+                previewAt.value = next.querySelector('[name="PreviewAt"]').value;
+                pending("");
+            } catch {
+                if (ticket === generation) pending("Could not verify this time against the same inventory. Reload and review before saving.");
+            }
         });
         actualRunForm?.addEventListener("submit", (event) => {
             const selectedRows = Array.from(actualRunForm.querySelectorAll("[data-actual-line-toggle]"))

@@ -190,6 +190,116 @@ public sealed class ActualRunCorrectionAvailabilityHttpTests
         Assert.Equal(274, await db.BinsRunEntries.SumAsync(x => x.BinsRun));
     }
 
+    [InventoryPostgresFact]
+    public async Task Rendered_revisions_preserve_methods_until_intentional_changes_and_recheck_time()
+    {
+        await using var f = await Fixture.Create(0, receiptAdmin: false);
+        await using var db = f.CreateDbContext();
+        var role = new Role { Name = "Actual Runs", NormalizedName = "ACTUAL RUNS" };
+        foreach (var area in new[] { ApplicationAreas.ActualRuns, ApplicationAreas.BinsRun })
+            role.PageAccesses.Add(new() { AreaKey = area, AccessLevel = "Admin" });
+        db.UserRoles.Add(new() { UserId = 8000, Role = role });
+        await ActualRunPackingTests.Seed(db, december: true);
+        await using var host = new RunHost(f.Connection);
+        using var client = host.Client();
+        const string create = "/BinsRun/ActualRuns";
+        const string earlier = "2026-12-02T12:00";
+        var html = await client.GetStringAsync("/BinsRun?Section=Actual&WarehouseId=9001&RoomIds=9002&PackingAt=2026-12-06T12:00");
+        var body = Form(html, create);
+        var fields = Fields(body.Replace("disabled", ""));
+        var prefix = $"Lines[{fields["Lines.Index"]}].";
+        fields["SalesDeskId"] = (await db.SalesDesks.Where(x => x.IsActive).Select(x => x.Id).FirstAsync()).ToString();
+        fields["RunFacilityWarehouseId"] = "9001";
+        Split("Automatic", 150, 50, 100);
+        await Post(create);
+        var runId = (await db.ActualRuns.AsNoTracking().SingleAsync()).Id;
+        var path = $"{create}/{runId}";
+        var edit = $"/BinsRun?Section=Actual&EditActualRunId={runId}";
+        await Load("Automatic", 50, 100);
+        var original = await Debits();
+        fields["Notes"] = "Notes only";
+        await Post(path);
+        Assert.Equal(original, await Debits());
+        await Load("Automatic", 50, 100);
+        Split("Automatic", 180, 80, 100);
+        await Post(path);
+        await Load("Automatic", 80, 100);
+        Split("Manual", 180, 80, 100);
+        await Post(path);
+        await Load("Manual", 80, 100);
+        var manual = await Debits();
+        fields["Notes"] = "Retain manual quantities";
+        await Post(path);
+        Assert.Equal(manual, await Debits());
+        await Load("Manual", 80, 100);
+        Split("Manual", 160, 80, 100);
+        await Reject("mismatch");
+        Split("Manual", 160, 90, 70);
+        await Post(path);
+        await Load("Manual", 90, 70);
+        fields["RunAt"] = earlier;
+        await Reject("Packing time changed");
+        var refreshed = await client.GetStringAsync(edit + "&PackingAt=" + earlier);
+        var preview = Fields(Form(refreshed, path));
+        Assert.Equal(earlier, preview["RunAt"]);
+        fields["PreviewAt"] = preview["PreviewAt"];
+        await Reject("ReceiptAdd");
+        Split("Manual", 160, 160, 0);
+        await Post(path);
+        await Load("Manual", 160, 0);
+        Split("Automatic", 160, 160, 0);
+        await Post(path);
+        await Load("Automatic", 160, 0);
+        Assert.Equal(2, await db.ActualRunDetailCorrections.CountAsync());
+        var revisions = await db.ActualRunRevisions.AsNoTracking().OrderBy(r => r.RevisionNumber).ToArrayAsync();
+        Assert.Equal(6, revisions.Length);
+        Assert.All(revisions.Skip(1), r => { Assert.Equal(8000, r.CreatedByUserId); Assert.Equal("Review split", r.Reason); });
+        Assert.Equal(240, await f.Physical());
+        fields["Reason"] = "Restore saved positions";
+        await Post(path + "/Cancel");
+        await Post(path + "/Cancel");
+        Assert.Equal(400, await f.Physical());
+        var final = Assert.Single((await new InventoryAvailabilityResolver(new InventoryEvidenceLoader(db)).ResolveAsync(
+            new(9001, [9002]), new() { IncludePacking = true }, DateTimeOffset.UtcNow)).Positions);
+        Assert.Empty(final.ReplayDiagnostics);
+        Assert.Equal(300, final.Placements.Where(p => p.Signature == "u").Sum(p => p.Quantity));
+        Assert.Equal(100, final.Placements.Where(p => p.Signature == "u|a:201").Sum(p => p.Quantity));
+
+        async Task<string> Debits() => JsonSerializer.Serialize(await db.BinsRunEntries.AsNoTracking().OrderBy(e => e.Id).ToArrayAsync());
+        void Split(string mode, int total, int untreated, int treated)
+        {
+            fields[prefix + "PackingMode"] = mode;
+            fields[prefix + "BinsRun"] = total.ToString();
+            fields[prefix + "Allocation[u]"] = untreated.ToString();
+            fields[prefix + "Allocation[u|a:201]"] = treated.ToString();
+        }
+        async Task Load(string mode, int untreated, int treated)
+        {
+            html = await client.GetStringAsync(edit);
+            body = Form(html, path);
+            Assert.Contains($"value=\"{mode}\" selected", body);
+            fields = Fields(body);
+            fields["CorrectionReason"] = "Review split";
+            fields[prefix + "PackingMode"] = mode;
+            Assert.Equal(untreated.ToString(), fields[prefix + "Allocation[u]"]);
+            Assert.Equal(treated.ToString(), fields[prefix + "Allocation[u|a:201]"]);
+        }
+        async Task Post(string url)
+        {
+            var response = await client.PostAsync(url, new FormUrlEncodedContent(fields));
+            Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+            Assert.True(string.IsNullOrEmpty(host.Error(response)), host.Error(response));
+        }
+        async Task Reject(string error)
+        {
+            var before = await f.Snapshot();
+            var response = await client.PostAsync(path, new FormUrlEncodedContent(fields));
+            Assert.Contains(error, host.Error(response));
+            Assert.Equal(before, await f.Snapshot());
+            await client.GetAsync(response.Headers.Location);
+        }
+    }
+
     private static string Form(string html, string action) => Assert.Single(Regex.Matches(html, "<form\\b[^>]*>.*?</form>", RegexOptions.Singleline)
         .Select(x => x.Value), x => x.Contains("action=\"" + action + "\"", StringComparison.Ordinal));
 

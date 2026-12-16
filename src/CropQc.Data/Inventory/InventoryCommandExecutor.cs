@@ -19,7 +19,8 @@ public interface IInventoryCommandObserver
 
 /// <summary>Dormant engine: no Web/API operational caller is registered or migrated in Phase 2.</summary>
 public sealed partial class InventoryCommandExecutor(IDbContextFactory<CropQcDbContext> contexts,
-    IInventoryCommandObserver? observer = null, ICanonicalRunExpectationWriter? runExpectations = null, ILogger<InventoryCommandExecutor>? logger = null) : IInventoryCommandExecutor
+    IInventoryCommandObserver? observer = null, ICanonicalRunExpectationWriter? runExpectations = null, ILogger<InventoryCommandExecutor>? logger = null,
+    TimeProvider? clock = null) : IInventoryCommandExecutor
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private sealed class Rejection(InventoryCommandStatus status, string message) : Exception(message)
@@ -35,7 +36,7 @@ public sealed partial class InventoryCommandExecutor(IDbContextFactory<CropQcDbC
             || string.IsNullOrWhiteSpace(command.Reason) || command.Lines.IsDefault
             || command.Lines.IsEmpty && command.Kind is not (InventoryCommandKind.ReceiveStock or InventoryCommandKind.ActivateReceiptInventory or InventoryCommandKind.ReverseLoss or InventoryCommandKind.CancelRun or InventoryCommandKind.ReverseRunEntry or InventoryCommandKind.ReverseDepletion
                 or InventoryCommandKind.CorrectReceiptQuantity or InventoryCommandKind.VoidReceipt or InventoryCommandKind.UpdateReceiptMetadata or InventoryCommandKind.TreatmentReversal or InventoryCommandKind.ImportBaseline or InventoryCommandKind.CorrectReceiptLocation or InventoryCommandKind.CorrectReceiptIdentity or InventoryCommandKind.CorrectOrasDefinition or InventoryCommandKind.AcknowledgeTransfer or InventoryCommandKind.PlaceReceiptCustody or InventoryCommandKind.ReverseReceiptAcknowledgment or InventoryCommandKind.ReverseReceiptPlacement or InventoryCommandKind.ConvertLegacyTransfer) || command.Lines.Length > 100
-            || command.EffectiveAt > DateTimeOffset.UtcNow || command.Lines.Any(x => x.Quantity <= 0
+            || command.EffectiveAt > (clock ?? TimeProvider.System).GetUtcNow() || command.Lines.Any(x => x.Quantity <= 0
                 || !x.Source.Identity.IsComplete || string.IsNullOrWhiteSpace(x.Source.ExpectedFingerprint)
                 || string.IsNullOrWhiteSpace(x.TreatmentSignature)))
             return new(InventoryCommandStatus.InvalidIntent, key, "Invalid command intent or missing read watermark.", []);
@@ -68,7 +69,10 @@ public sealed partial class InventoryCommandExecutor(IDbContextFactory<CropQcDbC
                 ValidateShape(command);
                 var loader = new InventoryEvidenceLoader(db);
                 var resolved = new List<(InventoryCommandLine Line, InventoryPositionEvidence Evidence, InventoryAvailabilityResult Result)>();
-                var readAt = DateTimeOffset.UtcNow;
+                var instant = (clock ?? TimeProvider.System).GetUtcNow();
+                // A revision reads its own restored projections back from PostgreSQL.
+                // Keep the tracked and persisted timestamps identical at microsecond precision.
+                var readAt = instant.AddTicks(-(instant.Ticks % TimeSpan.TicksPerMicrosecond));
                 foreach (var line in command.Kind is InventoryCommandKind.ReviseRun or InventoryCommandKind.ReviseLegacyDump ? [] : command.Lines)
                 {
                     var location = line.Source.Location;

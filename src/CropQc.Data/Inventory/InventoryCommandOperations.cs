@@ -75,10 +75,26 @@ public sealed partial class InventoryCommandExecutor
             foreach (var group in inputs.GroupBy(x => x.Result.PositionKey))
             {
                 var first = group.First();
-                if (group.All(x => x.Line.Packing == null)) continue; // Historical explicit-slice callers.
-                var plan = PackingPlan.Build(first.Result.TreatmentSlices, first.Result.Placements);
+                var plan = PackingPlan.ForRun(first.Result, c.EffectiveAt);
+                if (group.All(x => x.Line.Packing == null))
+                {
+                    var explicitSplit = group.GroupBy(x => x.Line.TreatmentSignature)
+                        .ToDictionary(g => g.Key, g => g.Sum(x => x.Line.Quantity));
+                    var issue = plan.Allocate(explicitSplit.Values.Sum(), explicitSplit, out var explicitParts);
+                    Require(issue == null, issue ?? PackingPlan.Mismatch);
+                    // Compatibility requests specify exact treatment quantities. Keep
+                    // that distinction while binding their debit to eligible placements.
+                    foreach (var item in group)
+                    {
+                        var portions = explicitParts.Where(p => p.Signature == item.Line.TreatmentSignature).ToImmutableArray();
+                        Require(portions.Sum(p => p.Quantity) == item.Line.Quantity, PackingPlan.Mismatch);
+                        var proof = new PackingSlice(true, explicitSplit.Values.Sum(), portions) { Explicit = true };
+                        inputs[inputs.IndexOf(item)] = (item.Line with { Packing = proof }, item.Evidence, item.Result);
+                    }
+                    continue;
+                }
                 var intent = first.Line.Packing;
-                Require(intent != null && group.All(x => x.Line.Packing?.Manual == intent.Manual
+                Require(intent != null && group.All(x => x.Line.Packing?.Manual == intent.Manual && !x.Line.Packing.Explicit
                     && x.Line.Packing.Requested == intent.Requested && !x.Line.Packing.Portions.IsDefaultOrEmpty)
                     && group.Sum(x => (long)x.Line.Quantity) == intent.Requested, PackingPlan.Mismatch);
                 var error = plan.Allocate(intent!.Requested, intent.Manual
@@ -425,7 +441,7 @@ public sealed partial class InventoryCommandExecutor
                     TreatmentStateSnapshot = allocations[0].Segment.TreatmentState,
                     TreatmentSignatureSnapshot = line.TreatmentSignature,
                     TreatmentSummarySnapshot = line.Packing is { } packing
-                        ? $"{(packing.Manual ? "Manual split" : "Automatic LIFO")} · accounting allocation · {(line.TreatmentSignature == "u" ? "Untreated" : line.TreatmentSignature)} · physical identity unverified"
+                        ? $"{(packing.Explicit ? "Explicit split" : packing.Manual ? "Manual split" : "Automatic LIFO")} · accounting allocation · {(line.TreatmentSignature == "u" ? "Untreated" : line.TreatmentSignature)} · physical identity unverified"
                         : null,
                     ProductionTypeSnapshot = i.ProductionType,
                     IsOrganicSnapshot = i.IsOrganic,

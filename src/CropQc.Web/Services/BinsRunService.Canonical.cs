@@ -34,7 +34,7 @@ public sealed partial class BinsRunService
         s.Lot, s.GrowerNumber, s.Variety, s.ProductionType, s.IsOrganic, s.InventoryStatus);
 
     private async Task<IReadOnlyList<BinsRunInventoryOptionViewModel>> BuildCanonicalRunOptionsAsync(
-        IReadOnlyList<InventorySnapshot> snapshots, IReadOnlyDictionary<string, LotSampleDistribution> samples, CancellationToken ct, long? correctingRunId = null, long? correctingLegacyEntryId = null)
+        IReadOnlyList<InventorySnapshot> snapshots, IReadOnlyDictionary<string, LotSampleDistribution> samples, CancellationToken ct, long? correctingRunId = null, long? correctingLegacyEntryId = null, DateTimeOffset? packingAt = null)
     {
         if (snapshots.Count == 0) return [];
         var rooms = snapshots.Select(x => x.RoomId).Distinct().ToImmutableArray();
@@ -87,7 +87,7 @@ public sealed partial class BinsRunService
             var correction = corrections?.GetValueOrDefault(r.PositionKey);
             var slices = correction != null ? correction.AvailableAfterOwnReversal.ToArray()
                 : r.TreatmentSlices.Length > 0 ? CanonicalTreatmentSelections.MovementSlices(r) : [new InventoryTreatmentSlice("", "Unknown", 0, InventoryConfidence.Unknown, [], [], [])];
-            var plan = PackingPlan.Build(slices, correction?.Placements ?? r.Placements);
+            var plan = PackingPlan.ForRun(r, packingAt ?? BusinessTime.UtcNow, [.. slices], correction?.Placements, correction?.CreditedIds);
             foreach (var slice in slices)
                 options.Add(new(s.InventoryKey, s.ReceiptId, s.InventoryAdjustmentId, s.WarehouseId, s.RoomId,
                     $"{s.Grower} - {s.Variety} - {s.Lot} - {slice.Quantity} bins available", s.Grower, s.Lot, s.Variety,
@@ -104,7 +104,7 @@ public sealed partial class BinsRunService
                     s.GrowerNumber ?? "", sealedRooms.Contains(s.RoomId),
                     null, null, r.IsOperable && correction?.Blocker == null && slice.Confidence == InventoryConfidence.Proven,
                     correction?.Blocker ?? CanonicalInventoryMessages.Blocker(r), r.Watermark.Fingerprint, plan,
-                    r.ReplayDiagnostics.IsEmpty ? null : string.Join(" ", r.ReplayDiagnostics.Take(4))));
+                    r.ReplayDiagnostics.IsEmpty ? null : string.Join(" ", r.ReplayDiagnostics.Take(4)), correction?.Method));
         }
         return options;
     }
@@ -155,15 +155,18 @@ public sealed partial class BinsRunService
             if (submitted.PackingMode == null && !string.IsNullOrWhiteSpace(submitted.TreatmentSignature))
             {
                 // Existing explicit treatment forms and clients remain compatible.
+                if (corrections?.GetValueOrDefault(r.PositionKey)?.Method is "Automatic" or "Manual")
+                    return "Review the committed allocation method before revising this run.";
                 if (planned.Contains(r.PositionKey)) return PackingPlan.Mismatch;
                 lines.Add(new(source, submitted.BinsRun, submitted.TreatmentSignature));
                 continue;
             }
             if (!planned.Add(r.PositionKey) || lines.Any(l => l.Source.Identity.Key == r.Identity.Key && l.Source.Location.RoomId == item.Room)
-                || submitted.PackingMode is not (null or "Automatic" or "Manual")) return PackingPlan.Mismatch;
+                || submitted.PackingMode is not (null or "Automatic" or "Manual" or "Legacy")) return PackingPlan.Mismatch;
             var correction = corrections?.GetValueOrDefault(r.PositionKey);
             if (correction?.Blocker != null) return correction.Blocker;
-            var plan = PackingPlan.Build(correction?.AvailableAfterOwnReversal ?? r.TreatmentSlices, correction?.Placements ?? r.Placements);
+            var plan = PackingPlan.ForRun(r, form.RunAt, correction?.AvailableAfterOwnReversal, correction?.Placements, correction?.CreditedIds);
+            if (submitted.PackingMode == "Legacy") return "Choose Automatic or Manual to revise a historical explicit allocation.";
             var manual = submitted.PackingMode == "Manual";
             if (manual && submitted.Allocation == null) return PackingPlan.Mismatch;
             var error = plan.Allocate(submitted.BinsRun, manual ? submitted.Allocation : null, out var portions);

@@ -82,7 +82,7 @@ public static class InventoryCommandPolicy
         new(RequireKnownTreatment: kind != InventoryCommandKind.ManualStockAddition, RequireExactReceipt: kind is InventoryCommandKind.ReceiptCorrection or InventoryCommandKind.ReceiptTreatmentAssignment or InventoryCommandKind.ReceiptDepletion,
             ReceiptId: line.ReceiptId, TreatmentSignature: kind == InventoryCommandKind.ManualStockAddition ? null : line.TreatmentSignature,
             AllowedCustody: line.Source.Location.Custody, ExpectedFingerprint: line.Source.ExpectedFingerprint)
-        { IncludePacking = line.Packing != null, AllowIndependentCohorts = !IsTreatment(kind) || kind == InventoryCommandKind.ReceiptTreatmentAssignment };
+        { IncludePacking = kind == InventoryCommandKind.Dump || line.Packing != null, AllowIndependentCohorts = !IsTreatment(kind) || kind == InventoryCommandKind.ReceiptTreatmentAssignment };
     public static bool IsRoomMove(InventoryCommandKind kind) => kind is InventoryCommandKind.RoomMove
         or InventoryCommandKind.WarehouseTransfer or InventoryCommandKind.ReverseRoomMove
         or InventoryCommandKind.DirectTransfer or InventoryCommandKind.CorrectDirectTransfer;

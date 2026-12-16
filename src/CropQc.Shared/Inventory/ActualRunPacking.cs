@@ -3,12 +3,64 @@ using System.Collections.Immutable;
 namespace CropQc.Shared.Inventory;
 
 public sealed record PackingPortion(string Signature, int Quantity, DateTimeOffset? First, DateTimeOffset? Last, long? ReceiptId);
-public sealed record PackingSlice(bool Manual, int Requested, ImmutableArray<PackingPortion> Portions);
+public sealed record PackingSlice(bool Manual, int Requested, ImmutableArray<PackingPortion> Portions)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Explicit { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Method => Explicit ? "Legacy" : Manual ? "Manual" : "Automatic";
+}
 public sealed record PackingTier(ImmutableArray<PackingPortion> Portions);
 public sealed record PackingPlan(ImmutableArray<PackingTier> Tiers)
 {
     public const string Unordered = "Room placement order cannot distinguish these treatment groups. Enter a manual split only if known, or ask an administrator to review arrivals.";
     public const string Mismatch = "Allocation mismatch. Use whole bins within each available group and match the requested total.";
+
+    public string? Conflict { get; init; }
+    private ImmutableArray<PackingPortion> Current { get; init; } = [];
+    public int Limit(PackingPortion part) => Conflict == null ? part.Quantity :
+        Math.Min(part.Quantity, Current.Where(p => p with { Quantity = part.Quantity } == part).Sum(p => p.Quantity));
+
+    // Cut on physical time only after loading and proving the full recorded history.
+    // Keep the original recording order inside the cut. A historical claim must
+    // still fit the identical surviving placement, receipt and treatment today.
+    public static PackingPlan ForRun(InventoryAvailabilityResult position, DateTimeOffset at,
+        ImmutableArray<InventoryTreatmentSlice>? creditedSlices = null,
+        ImmutableArray<PackingPortion>? creditedParts = null, ImmutableArray<long>? own = null)
+    {
+        var parts = creditedParts ?? position.Placements;
+        var current = Build(creditedSlices ?? position.TreatmentSlices, parts);
+        if (position.PackingEvidence is not { } evidence)
+            return new([]) { Conflict = "Missing room history. Reconcile the source before packing." };
+        var ledger = evidence.Ledger.Where(l => !evidence.ClosedLedgerIds.Contains(l.Id)
+            && !(l.VoidedRunLeg && l.Kind is "BinsRun" or "BinsRunReversal")
+            && own?.Contains(l.Id) != true).ToArray();
+        var later = ledger.Where(l => (l.PhysicalPlacementAt ?? l.At) > at).ToArray();
+        var treatments = evidence.Applications.Where(a => a.AppliedAt > at || a.ReversedAt > at).ToArray();
+        if (later.Length == 0 && treatments.Length == 0 && ledger.All(l => !l.UnverifiedPlacement))
+            return current;
+
+        var conflicts = later.Select(l => $"{l.Kind} ledger {l.Id} ({l.PhysicalPlacementAt ?? l.At:u})")
+            .Concat(treatments.Select(a => $"application {a.Id} ({(a.AppliedAt > at ? a.AppliedAt : a.ReversedAt):u})"))
+            .Concat(ledger.Where(l => l.UnverifiedPlacement).Select(l => $"unverified placement ledger {l.Id}"));
+        var detail = $"Reconcile inventory at packing time. Check {string.Join(", ", conflicts)}.";
+        var rows = ledger.Except(later).ToImmutableArray();
+        var historical = InventoryEventReplay.Replay(evidence with
+        {
+            Ledger = rows,
+            AuthoritativeQuantity = rows.Sum(l => l.Quantity),
+            Applications = evidence.Applications.Where(a => a.AppliedAt <= at)
+                .Select(a => a.ReversedAt > at ? a with { ReversedAt = null } : a).ToImmutableArray()
+        });
+        if (!historical.QuantityConserved || !historical.UnresolvedEvents.IsEmpty
+            || historical.Cohorts.Any(c => c.PlacementUnknown || c.LatestArrivalAt > at || c.State == "Unknown"))
+            return new([]) { Conflict = $"{detail} {string.Join(" ", historical.UnresolvedEvents)}" };
+        var slices = historical.Cohorts.Select(c => new InventoryTreatmentSlice(c.Signature, c.State, c.Quantity,
+            InventoryConfidence.Proven, [], c.ApplicationIds, []));
+        return Build(slices, historical.Cohorts.Select(c => new PackingPortion(c.Signature, c.Quantity,
+            c.ArrivedAt, c.LatestArrivalAt, c.ReceiptId))) with
+        { Current = parts, Conflict = detail };
+    }
 
     // Overlapping surviving arrival ranges form a single unordered tier.
     // No database ID, audit clock or treatment date breaks a physical tie.
@@ -45,10 +97,10 @@ public sealed record PackingPlan(ImmutableArray<PackingTier> Tiers)
         var all = Tiers.SelectMany(t => t.Portions).ToArray();
         var available = all.Sum(p => p.Quantity);
         if (requested <= 0) return Mismatch;
-        if (requested > available) return $"Requested {requested} bins, only {available} eligible. Reduce the quantity or reconcile inventory before packing.";
+        if (requested > available) return Conflict ?? $"Requested {requested} bins, only {available} eligible. Reduce the quantity or reconcile inventory before packing.";
         if (manual != null && (manual.Sum(g => (long)g.Value) != requested
-            || manual.Any(g => g.Value < 0 || !all.Any(p => p.Signature == g.Key)
-                || g.Value > all.Where(p => p.Signature == g.Key).Sum(p => p.Quantity)))) return Mismatch;
+            || manual.Any(g => g.Value < 0 || g.Value > 0 && !all.Any(p => p.Signature == g.Key)
+                || g.Value > all.Where(p => p.Signature == g.Key).Sum(p => p.Quantity)))) return Conflict ?? Mismatch;
         var remaining = requested;
         var selected = new List<PackingPortion>();
         foreach (var tier in Tiers)
@@ -64,6 +116,7 @@ public sealed record PackingPlan(ImmutableArray<PackingTier> Tiers)
                 {
                     if (needed <= 0) break;
                     var take = Math.Min(needed, part.Quantity);
+                    if (take > Limit(part)) return Conflict ?? Mismatch;
                     selected.Add(part with { Quantity = take });
                     remaining -= take;
                     needed -= take;

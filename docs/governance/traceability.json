@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "specificationVersion": "1.5.0",
+  "specificationVersion": "1.6.0",
   "rules": [
     {
       "id": "INV-001",
@@ -171,7 +171,8 @@
         "src/CropQc.Data/Inventory/InventoryCommandExecutor.cs",
         "src/CropQc.Web/Services/InventoryConservationReportService.cs",
         "src/CropQc.Web/Services/InventoryConservationReportService.Compensation.cs",
-        "src/CropQc.Data/Inventory/InventoryCommandRunRevisions.cs"
+        "src/CropQc.Data/Inventory/InventoryCommandRunRevisions.cs",
+        "src/CropQc.Data/Inventory/InventoryCommandRecordedCohorts.cs"
       ],
       "tests": [
         {
@@ -243,6 +244,12 @@
         {
           "type": "CropQc.Api.Tests.ActualRunPackingTests",
           "member": "Two_sessions_cannot_commit_the_same_preview_twice",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.ActualRunPackingTests",
+          "member": "Later_commitments_reserve_their_original_stock",
           "kind": "postgres",
           "required": true
         }
@@ -473,7 +480,9 @@
         "src/CropQc.Data/Inventory/InventoryCommandReceiptChanges.cs",
         "src/CropQc.Data/Inventory/InventoryEvidenceLoader.RecordedCustody.cs",
         "src/CropQc.Shared/Inventory/InventoryRecordedCustodyReplay.cs",
-        "src/CropQc.Web/Services/InventoryConservationReportService.Compensation.cs"
+        "src/CropQc.Web/Services/InventoryConservationReportService.Compensation.cs",
+        "src/CropQc.Shared/Inventory/ActualRunPacking.cs",
+        "src/CropQc.Data/Inventory/InventoryCommandOperations.cs"
       ],
       "tests": [
         {
@@ -551,6 +560,12 @@
         {
           "type": "CropQc.Api.Tests.DirectTransferTests",
           "member": "Treated_and_untreated_allocations_keep_distinct_histories_in_one_direct_transfer",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.ActualRunPackingTests",
+          "member": "December_second_uses_late_recorded_first_arrival_and_preserves_fifth_treatment",
           "kind": "postgres",
           "required": true
         }
@@ -907,7 +922,10 @@
     {
       "id": "AUD-001",
       "code": [
-        "src/CropQc.Data/Inventory/InventoryCommandExecutor.cs"
+        "src/CropQc.Data/Inventory/InventoryCommandExecutor.cs",
+        "src/CropQc.Web/Services/BinsRunService.cs",
+        "src/CropQc.Data/Inventory/InventoryRunCorrectionAvailability.cs",
+        "src/CropQc.Web/Views/BinsRun/Index.cshtml"
       ],
       "tests": [
         {
@@ -919,6 +937,12 @@
         {
           "type": "CropQc.Api.Tests.CanonicalReceiptCorrectionWorkflowTests",
           "member": "Correction_failure_rolls_back_receipt_projection_ledger_override_and_audits",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.ActualRunCorrectionAvailabilityHttpTests",
+          "member": "Rendered_revisions_preserve_methods_until_intentional_changes_and_recheck_time",
           "kind": "postgres",
           "required": true
         }

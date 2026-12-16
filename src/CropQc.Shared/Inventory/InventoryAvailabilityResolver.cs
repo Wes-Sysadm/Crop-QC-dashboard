@@ -216,6 +216,7 @@ public sealed class InventoryAvailabilityResolver(IInventoryEvidenceLoader loade
         {
             UsesIndependentCohorts = useIndependent,
             UsesRecordedCohorts = useRecorded,
+            PackingEvidence = requirements.IncludePacking ? e : null,
             HasAccountingAllocation = e.Ledger.Any(l => l.ActivePacking),
             ReplayDiagnostics = placement?.UnresolvedEvents ?? [],
             Placements = placement is { QuantityConserved: true, UnresolvedEvents.IsEmpty: true }
