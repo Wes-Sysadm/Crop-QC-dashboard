@@ -37,14 +37,24 @@ public sealed partial class DashboardDataService
             .Where(x => x.CurrentBins > 0).OrderBy(x => x.RoomId).ThenBy(x => x.CanonicalVarietyName)
             .ThenBy(x => x.ProductionType).ThenBy(x => x.IsOrganic).ThenBy(x => x.GrowerNumber)
             .ThenBy(x => x.GrowerLotId).ThenBy(x => x.InventoryKey).ToList();
-        if (lots.Count > 0)
-            await DecorateCurrentRoomLotsAsync(lots, await BuildRoomProjectionSampleDataAsync(lots, cancellationToken), cancellationToken);
+        // Canonical readers have already reconciled quantity. Collapse only the same fruit identity,
+        // not arbitrary matching display labels, receipts or treatment segments.
+        lots = lots.GroupBy(x => (x.RoomId, Identity: RoomLotQcIdentity(x)?.LookupKey ?? x.InventoryKey))
+            .Select(g => { var lot = g.First(); lot.CurrentBins = g.Sum(x => x.CurrentBins); return lot; }).ToList();
+        var evidence = await LoadRoomExportEvidenceAsync(lots.Select(RoomLotQcIdentity)
+            .Where(x => x is not null).Select(x => x!).DistinctBy(x => x.LookupKey).ToList(), cancellationToken);
         var exportLots = new List<RoomExportLot>();
         foreach (var lot in lots)
         {
             var key = RoomLotQcIdentity(lot)?.LookupKey ?? lot.InventoryKey;
             lot.QualityProfile = RoomQualityProfileMath.Combine([(key, lot.CurrentBins, profiles.GetValueOrDefault(key))]);
-            exportLots.Add(new(lot, lotQc.GetValueOrDefault(key)?.ReceivingPressureLbs));
+            var history = evidence.GetValueOrDefault(key);
+            exportLots.Add(new(lot, history.Pressure?.Receiving)
+            {
+                EvidenceIdentity = key,
+                Pressure = history.Pressure ?? new(),
+                Inspections = history.Inspections ?? []
+            });
         }
         foreach (var room in rooms)
         {

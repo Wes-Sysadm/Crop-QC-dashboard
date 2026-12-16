@@ -39,6 +39,7 @@ jobs:
           --health-cmd "pg_isready -U postgres -d governance_test"
           --health-interval 5s --health-timeout 5s --health-retries 12
     env:
+      CROPQC_EXPORT_TEST_ARTIFACTS: ${{ github.workspace }}/artifacts/rooms-export/examples
       CANONICAL_INVENTORY_TEST_POSTGRES: Host=127.0.0.1;Port=5432;Database=governance_test;Username=postgres;Password=disposable-ci-only
     steps:
       - uses: actions/checkout@v4
@@ -85,6 +86,12 @@ jobs:
         with:
           name: governance-contract-results
           path: artifacts/governance/**/*.trx
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: room-qc-workbook-examples
+          path: artifacts/rooms-export/examples/*.xlsx
           retention-days: 14
   windows-sync:
     name: windows-sync (${{ matrix.shell }})
