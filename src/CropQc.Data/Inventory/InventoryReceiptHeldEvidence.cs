@@ -26,6 +26,7 @@ public sealed partial class InventoryEvidenceLoader
             .Where(x => (scope.CustodyRecordId == null || x.ReceiptId == scope.CustodyRecordId)
                 && (scope.WarehouseId == null || x.Receipt.WarehouseId == scope.WarehouseId)
                 && (rooms == null || rooms.Contains(x.InterCrewTransfer.SourceRoomId) || rooms.Contains(x.Receipt.RoomId))), ct);
+        if (acks.Count == 0) return await LoadFacilityHeldAsync(scope, asOf, consistency, ct);
         var receiptIds = acks.Where(x => x.DispatchMovement.ReceiptId != null).Select(x => x.DispatchMovement.ReceiptId!.Value).Distinct().ToArray();
         var transferIds = acks.Select(x => x.InterCrewTransferId).Distinct().ToArray();
         var ledger = await Bounded(db.RoomInventoryAdjustments.AsNoTracking().Where(x => transferIds.Contains(x.InterCrewTransferId ?? -1)), ct);
@@ -106,6 +107,7 @@ public sealed partial class InventoryEvidenceLoader
                 group.Any(x => x.AcknowledgedAt > asOf || x.Placements.Any(p => p.PlacedAt > asOf) || x.Reversals.Any(r => r.ReversedAt > asOf)),
                 group.Select(x => new InventoryEvidenceReference("ReceiptCustodyAcknowledgment", x.Id.ToString())).ToImmutableArray()));
         }
-        return new(result.ToImmutable(), acks.Count + origins.Count + applications.Count);
+        var facility = await LoadFacilityHeldAsync(scope, asOf, consistency, ct);
+        return new(result.ToImmutable().AddRange(facility.Positions), acks.Count + origins.Count + applications.Count + facility.RowsLoaded);
     }
 }

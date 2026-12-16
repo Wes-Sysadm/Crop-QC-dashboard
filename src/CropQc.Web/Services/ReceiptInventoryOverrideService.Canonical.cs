@@ -15,15 +15,27 @@ public sealed partial class ReceiptInventoryOverrideService
         var state = await new InventoryReceiptAvailability(dbContext).ReadAsync(id, ct);
         if (state == null || state.Receipt.IsDeleted) return null;
         var receipt = state.Receipt;
-        var roomIds = state.Allocations.Select(x => x.Position.Location.RoomId).Distinct().ToArray();
+        var reconciliation = state.Positions.Any(p => p.AuthoritativeQuantity < 0)
+            ? await HistoricalReceiptRoomEvidence.ReadAsync(dbContext, id, ct) : null;
+        var movementIds = state.ProvenLegacyMovementIds.ToArray();
+        var roomIds = state.Positions.Select(x => x.Location.RoomId).Distinct().ToArray();
         var rooms = await dbContext.Rooms.AsNoTracking().Include(x => x.Warehouse).Where(x => roomIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
         var counts = await GetOperationalCountsAsync(receipt, ct);
         return new()
         {
+            RoomReconciliation = reconciliation,
+            FacilityHeldBins = state.FacilityRoomUnresolvedQuantity,
+            AuthoritativeRoomBalances = state.Positions.Where(p => p.Location.Custody == InventoryCustody.Room).Select(p =>
+            {
+                var room = rooms.GetValueOrDefault(p.Location.RoomId ?? 0);
+                return new ReceiptInventoryBalanceViewModel(p.Location.WarehouseId, room?.Warehouse.Name ?? "Facility",
+                    p.Location.RoomId ?? 0, room?.Name ?? "Unresolved", p.Identity.CropYear, p.Identity.GrowerLotId, p.Identity.FruitProfileId,
+                    receipt.GrowerName, p.Identity.Lot, p.Identity.Variety, p.Identity.Status, p.AuthoritativeQuantity);
+            }).ToArray(),
             AdditionalStockTargets = await new InventoryReceiptAvailability(dbContext).AdditionTargetsAsync(state, ct),
             OriginalRecordedBins = await dbContext.ReceiptInventoryOverrides.AsNoTracking().Where(x => x.ReceiptId == id)
                 .OrderBy(x => x.CreatedAt).Select(x => (int?)x.OldReceiptBinCount).FirstOrDefaultAsync(ct) ?? receipt.BinCount,
-            RecordedMovements = await dbContext.TreatmentLineageMovements.AsNoTracking().Where(x => x.ReceiptId == id)
+            RecordedMovements = await dbContext.TreatmentLineageMovements.AsNoTracking().Where(x => x.ReceiptId == id || movementIds.Contains(x.Id))
                 .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id)
                 .Select(x => new ReceiptCorrectionMovementViewModel(x.Id, x.MovementType, x.BinCount, x.SourceRoomId, x.DestinationRoomId,
                     x.TreatmentSignatureSnapshot, x.OccurredAt, x.CreatedAt)).ToArrayAsync(ct),
@@ -35,7 +47,9 @@ public sealed partial class ReceiptInventoryOverrideService
             CurrentInventory = state.RoomQuantity + state.CustodyQuantity,
             CurrentCanonicalInventory = state.RoomQuantity + state.CustodyQuantity,
             ConsumedBins = receipt.BinCount - state.RoomQuantity - state.CustodyQuantity,
-            CanonicalBlocker = state.Blocker,
+            CanonicalBlocker = reconciliation == null ? state.Blocker
+                : $"Ledger {reconciliation.MispostedAdjustmentId} posted a {reconciliation.CorrectionQuantity}-bin reduction to the depleted original room. "
+                    + $"The complete receipt and transfer chain supports {reconciliation.FacilityQuantity} facility bins. Select Reconcile quantity posting, record the evidence and Save; then submit the identity correction separately.",
             BinsRunCount = counts.BinsRuns,
             ActualRunCount = counts.ActualRuns,
             TransferCount = counts.Transfers,

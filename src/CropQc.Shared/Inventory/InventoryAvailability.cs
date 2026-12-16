@@ -153,6 +153,7 @@ public sealed record InventoryPositionEvidence(InventoryIdentity Identity, Inven
     // Read-only proof carried from recorded source custody, never a fabricated
     // TreatmentLineageMovement or a physical inventory credit.
     public ImmutableArray<InventoryRecordedArrival> RecordedArrivals { get; init; } = [];
+    public ImmutableArray<long> CompensatedLedgerIds { get; init; } = [];
     public bool ApplicationAllocationsLoaded { get; init; }
     public ImmutableArray<InventoryEvidenceReference> IdentityCorrections { get; init; } =
         IdentityCorrections.IsDefault ? [] : IdentityCorrections;

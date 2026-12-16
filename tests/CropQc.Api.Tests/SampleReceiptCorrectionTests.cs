@@ -262,7 +262,11 @@ public sealed class SampleReceiptCorrectionTests
         Assert.DoesNotContain(totals.Receipts, x => x.ReceiptId == 3234);
         Assert.Equal(761, await f.Physical(9003));
         var ignored = new Dictionary<string, string> { ["Receipts"] = "\"Id\" <> 3234", ["AuditLogs"] = "\"EntityName\" <> 'SampleReceiptCorrection'" };
-        Assert.Contains("/Receipts/3234/Edit", await client.GetStringAsync("/Receipts/3234"));
+        var detail = await client.GetStringAsync("/Receipts/3234");
+        Assert.Contains("/Receipts/3234/Edit", detail);
+        Assert.Contains("<strong>32</strong><span>Represented bins</span>", detail);
+        Assert.DoesNotContain("Received bins", detail);
+        Assert.DoesNotContain("Current packable inventory", detail);
         var before = await f.Snapshot(ignored);
         await CheckReports(200001, 200002, 32);
         var page = await client.GetStringAsync(Path);
@@ -286,6 +290,9 @@ public sealed class SampleReceiptCorrectionTests
         Assert.Contains(Reason, audit.AfterValuesJson);
         Assert.Contains("3230", audit.AfterValuesJson);
         await CheckReports(200002, 200001, 729);
+        var correctedDetail = await client.GetStringAsync("/Receipts/3234");
+        Assert.Contains("<strong>729</strong><span>Represented bins</span>", correctedDetail);
+        Assert.DoesNotContain("Current packable inventory", correctedDetail);
         Assert.Equal(before, await f.Snapshot(ignored));
         Assert.Equal(JsonSerializer.Serialize(totals.Receipts.OrderBy(x => x.ReceiptId)),
             JsonSerializer.Serialize((await conservation.ReconcileReceiptsAsync(default)).Receipts.OrderBy(x => x.ReceiptId)));

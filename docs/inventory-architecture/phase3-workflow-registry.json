@@ -468,14 +468,19 @@
       "CorrectReceiptQuantity",
       "VoidReceipt",
       "CorrectReceiptLocation",
-      "CorrectReceiptIdentity"
+      "CorrectReceiptIdentity",
+      "ReconcileReceiptRoom"
     ],
     "Reversal": "Compensating correction",
-    "Evidence": "Exact receipt/version/fingerprint; surviving physical ownership; isolated incoming cohorts; source origin chain; event-derived reconstruction; exact ledger/projection deltas",
+    "Evidence": "Exact receipt/version/fingerprint; surviving physical ownership; isolated incoming cohorts; source origin chain; event-derived reconstruction; exact ledger/projection deltas Historical room posting requires complete origin/transfer/revision evidence; unresolved facility custody is funded by existing receipt allocation and audited placement.",
     "TransactionOwner": "InventoryCommandExecutor (Serializable)",
     "Tests": [
       "tests/CropQc.Api.Tests/CanonicalReceiptIdentityWorkflowTests.cs",
-      "tests/CropQc.Api.Tests/InventoryMovementDestinationTests.cs"
+      "tests/CropQc.Api.Tests/InventoryMovementDestinationTests.cs",
+      "tests/CropQc.Api.Tests/HistoricalReceiptReconciliationTests.cs",
+      "tests/CropQc.Api.Tests/HistoricalReceiptReconciliationSafetyTests.cs",
+      "tests/CropQc.Api.Tests/HistoricalReceiptReconciliationTreatmentTests.cs",
+      "tests/CropQc.Api.Tests/HistoricalReceiptReconciliationMigrationTests.cs"
     ],
     "Readiness": "Implementation covered; final exit gates pending"
   },

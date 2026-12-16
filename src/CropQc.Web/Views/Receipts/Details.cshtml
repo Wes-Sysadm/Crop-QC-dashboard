@@ -38,9 +38,17 @@
             <p class="notice information">This Truck Receipt confirms transferred fruit. Current inventory and treatments follow the original source lots and receipts. Open reconciliation for all received varieties.</p>
         }
         <div class="metric-grid">
-            <div><strong>@Model.Receipt.BinCount</strong><span>Received bins</span></div>
-            <div><strong>@Model.ActiveDroppedBins</strong><span>Dropped after receiving</span></div>
-            <div><strong>@(Model.CurrentPackableBins?.ToString() ?? "-")</strong><span>Current packable inventory</span></div>
+            @if (SampleReceiptCorrection.IsSample(Model.Receipt.ReceiptType))
+            {
+                <div><strong>@Model.Receipt.BinCount</strong><span>Represented bins</span></div>
+                <p>This sample does not add bins to physical inventory.</p>
+            }
+            else
+            {
+                <div><strong>@Model.Receipt.BinCount</strong><span>Received bins</span></div>
+                <div><strong>@Model.ActiveDroppedBins</strong><span>Dropped after receiving</span></div>
+                <div><strong>@(Model.CurrentPackableBins?.ToString() ?? "-")</strong><span>Current packable inventory</span></div>
+            }
         </div>
         <div class="action-bar">
             @if (Model.Receipt.IsTransferReceipt)

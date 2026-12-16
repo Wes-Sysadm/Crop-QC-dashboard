@@ -251,6 +251,7 @@ public sealed partial class InventoryEvidenceLoader(CropQcDbContext db) : IInven
                 0, 0, false, true, [], projections, [], [], [], Watermark(projections, consistency, [])));
         }
         var batch = new InventoryEvidenceBatch(result.ToImmutable(), rows.Count + segments.Count + movements.Count + receipts.Count + origins.Count + originRevisions.Count + applications.Count + profiles.Count + runParents.Count);
+        batch = await IncludeRoomReconciliationAsync(batch, asOf, consistency, ct);
         return includeRecordedCustody ? await IncludeRecordedCustodyAsync(batch, asOf, consistency, ct, ledger) : batch;
     }
 
@@ -286,6 +287,7 @@ public sealed partial class InventoryEvidenceLoader(CropQcDbContext db) : IInven
     }
     private static InventoryIdentity Identity(TreatmentLineageSegment x) => new(x.CropYear, x.GrowerLotId, x.FruitProfileId,
         x.LotNumberSnapshot, x.GrowerNumberSnapshot, x.VarietyCodeSnapshot, x.ProductionTypeSnapshot, x.IsOrganicSnapshot, x.InventoryStatusSnapshot ?? "");
+    internal static InventoryIdentity SegmentIdentity(TreatmentLineageSegment x) => Identity(x);
     private static InventoryProjectionEvidence Projection(TreatmentLineageSegment x, InventoryIdentity identity, int warehouse) =>
         new(x.Id, x.IdentityKey, x.CurrentBins, x.TreatmentState, x.TreatmentSignature, x.ReceiptId, x.CreatedAt, x.UpdatedAt,
             x.ConcurrencyVersion, Identity(x).Key == identity.Key && InventoryStatusIdentity.NormalizeLineageKey(x.IdentityKey) == identity.Key
