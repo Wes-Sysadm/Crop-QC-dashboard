@@ -12,7 +12,8 @@ public sealed partial class InventoryCommandExecutor
         var m = c.ReceiptMetadata!; var expected = m.ExpectedReceipt;
         var r = await db.Receipts.SingleOrDefaultAsync(x => x.Id == m.ReceiptId && !x.IsDeleted && !x.IsTransferReceipt, ct);
         Require(r != null, "An active ordinary receipt is required.");
-        Require(r!.ConcurrencyVersion == m.ExpectedVersion, "Receipt changed; reload before editing.", InventoryCommandStatus.Stale);
+        Require(r!.ReceiptType == "Truck receipt", "Use Edit Receipt to correct non-inventory samples.");
+        Require(r.ConcurrencyVersion == m.ExpectedVersion, "Receipt changed; reload before editing.", InventoryCommandStatus.Stale);
         // SameDayOnly is a retained wire field for existing journal/replay identity.
         // ADR-008 removes its age limit; the API's QC review behavior remains below.
         Require(r.CropYear == expected.CropYear && r.WarehouseId == expected.WarehouseId && r.RoomId == expected.RoomId

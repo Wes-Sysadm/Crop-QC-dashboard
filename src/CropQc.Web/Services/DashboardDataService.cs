@@ -2038,6 +2038,8 @@ public sealed partial class DashboardDataService(
             return "Receipt not found.";
         }
 
+        if (SampleReceiptCorrection.IsSample(receipt.ReceiptType) || SampleReceiptCorrection.IsSample(form.ReceiptType))
+            return "Use Edit Receipt to correct sample information. Receipt type conversion is not supported.";
         var receiptType = NormalizeReceiptType(form.ReceiptType);
         var validationError = await ValidateReceiptFormAsync(form, receiptType, cancellationToken);
         if (validationError is not null)
@@ -5711,6 +5713,7 @@ public sealed partial class DashboardDataService(
                 .Select(x => new RoomSampleLinkViewModel(x.Id, x.SampleSequenceNumber <= 1 ? x.DisplayReceiptId : $"{x.DisplayReceiptId}({x.SampleSequenceNumber})", x.SampleType))
                 .ToList();
             var receiptEvidence = resolved
+                .Where(x => x.IsPhysicalReceipt)
                 .GroupBy(x => x.ReceiptId)
                 .Select(x => new RoomReceiptEvidenceLinkViewModel(x.Key, x.First().DisplayReceiptId))
                 .OrderBy(x => x.DisplayReceiptId, StringComparer.OrdinalIgnoreCase)
@@ -5824,7 +5827,8 @@ public sealed partial class DashboardDataService(
             .Select(x => new RoomConditionSampleHeader(
                 x.Id,
                 x.ReceiptId!.Value,
-                x.Receipt!.RoomId,
+                x.Receipt!.ReceiptType == "Truck receipt" && !x.Receipt.IsTransferReceipt,
+                x.Receipt.RoomId,
                 x.Receipt.CropYear,
                 x.Receipt.GrowerLotId,
                 x.Receipt.FruitProfileId,
@@ -5887,6 +5891,7 @@ public sealed partial class DashboardDataService(
         return headers.Select(header => new RoomConditionSample(
                 header.Id,
                 header.ReceiptId,
+                header.IsPhysicalReceipt,
                 header.RoomId,
                 header.CropYear,
                 header.GrowerLotId,
@@ -6119,7 +6124,7 @@ public sealed partial class DashboardDataService(
             .Include(x => x.Room)
                 .ThenInclude(x => x.Warehouse)
             .Include(x => x.FruitProfile)
-            .Where(x => !x.IsDeleted && !x.IsTransferReceipt
+            .Where(x => !x.IsDeleted && !x.IsTransferReceipt && x.ReceiptType == "Truck receipt"
                 && cropYears.Contains(x.CropYear)
                 && ((hasGrowerLotIds && x.GrowerLotId != null && growerLotIds.Contains(x.GrowerLotId.Value))
                     || (hasLegacyLotIdentity
@@ -8942,6 +8947,7 @@ public sealed partial class DashboardDataService(
     private sealed record RoomConditionSampleHeader(
         long Id,
         long ReceiptId,
+        bool IsPhysicalReceipt,
         int RoomId,
         int CropYear,
         int? GrowerLotId,
@@ -8993,6 +8999,7 @@ public sealed partial class DashboardDataService(
     private sealed record RoomConditionSample(
         long Id,
         long ReceiptId,
+        bool IsPhysicalReceipt,
         int RoomId,
         int CropYear,
         int? GrowerLotId,

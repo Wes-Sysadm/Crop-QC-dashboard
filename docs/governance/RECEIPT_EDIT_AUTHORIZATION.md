@@ -1,4 +1,35 @@
-# Admin receipt editing — ADR-008 adoption record
+# Receipt edit authorization
+
+## ADR-011 — Non-inventory sample correction
+
+Wes Cusick explicitly authorized implementation and PR creation on 2026-12-16
+in “Implement a dedicated audited correction workflow for non-inventory Lot
+Samples and Door Samples” (request c5248d60-7546-404d-b569-5083f5b60b8d).
+Effective on approved main only. No merge, deployment or data repair authorized.
+
+Previously ADR-008 required Admin and rejected combined correction classes.
+For a saved non-transfer Lot or Door Sample, permit the existing receipt-edit
+grant with Receipts visibility or Receipts Admin, within the user's facility.
+The shared numeric Edit/Create level on Receipts alone cannot distinguish these
+permissions. A Create-only or View-only role does not qualify. WP covers WP/DH,
+EBS covers EBS, Shared covers both and unassigned users have no facility.
+Keep the warehouse fixed. The correctable room must belong to that warehouse.
+
+One reasoned Save may change reviewed grower/lot, variety and production type
+as one profile, room and represented count together. Lock and recheck persisted
+eligibility, original version and physical links. Preserve the receipt reference,
+sample IDs, observations, supporting files, original audit rows and sent reports.
+Use the existing audit log for the correction and actor-bound retry intent.
+Live reporting resolves the same observations from the updated receipt. Preserve
+the original weighting rules and never treat a sample as a physical receipt.
+Keep all Truck and transfer safeguards and never convert types. API metadata
+and inventory override commands are not alternate sample correction routes.
+
+No schema migration, backfill or message delivery. Rolling back the application
+restores the prior access restriction and leaves corrected data and audits intact.
+A reversal of a legitimate edit requires another reviewed correction.
+
+## Admin receipt editing — ADR-008 adoption record
 
 Status: owner-approved policy instruction implemented and human-reviewed in PR #282;
 not effective on main until normal merge. Release is not authorized.

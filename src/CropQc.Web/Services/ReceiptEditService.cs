@@ -12,16 +12,20 @@ namespace CropQc.Web.Services;
 /// <summary>Classifies a single Edit submission; never chains independently committed commands.</summary>
 public sealed class ReceiptEditService(CropQcDbContext db, IUserAccessService access,
     IDashboardDataService dashboard, IReceiptInventoryOverrideService corrections,
-    IInventoryCommandExecutor commands, IBusinessTimeService time)
+    IInventoryCommandExecutor commands, IBusinessTimeService time, SampleReceiptCorrection samples)
 {
     public async Task<ReceiptInventoryOverrideResult> SaveAsync(AdminReceiptInventoryOverrideForm form, ClaimsPrincipal principal, CancellationToken ct)
     {
-        if (!await access.HasAccessAsync(principal, ApplicationAreas.Receipts, PageAccessLevel.Admin, ct))
-            return new(null, "Receipts Admin permission is required to edit an existing receipt.");
         if (string.IsNullOrWhiteSpace(form.Reason)) return new(null, "Enter a reason for this receipt edit.");
         if (form.Reason.Length > 1000) return new(null, "The reason must be at most 1000 characters.");
         var saved = await db.Receipts.AsNoTracking().SingleOrDefaultAsync(x => x.Id == form.Id && !x.IsDeleted, ct);
         if (saved == null) return new(null, "Receipt not found.");
+        if (SampleReceiptCorrection.IsSample(saved.ReceiptType))
+            return await samples.SaveAsync(form, principal, ct);
+        if (!await access.HasAccessAsync(principal, ApplicationAreas.Receipts, PageAccessLevel.Admin, ct))
+            return new(null, "Receipts Admin permission is required to edit an existing receipt.");
+        if (SampleReceiptCorrection.IsSample(form.ReceiptType))
+            return new(null, "A physical receipt cannot be converted to a sample.");
         var email = principal.FindFirstValue(ClaimTypes.Email);
         var actor = await db.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Email == email && x.IsActive, ct);
         if (actor == null) return new(null, "The active administrator could not be resolved.");
