@@ -2038,9 +2038,14 @@ public sealed partial class DashboardDataService(
             return "Receipt not found.";
         }
 
-        if (SampleReceiptCorrection.IsSample(receipt.ReceiptType) || SampleReceiptCorrection.IsSample(form.ReceiptType))
-            return "Use Edit Receipt to correct sample information. Receipt type conversion is not supported.";
         var receiptType = NormalizeReceiptType(form.ReceiptType);
+        // Preserve the separate Admin activation of unposted receiving records without QC.
+        // The sample editor never dispatches an activation, even for a forged Truck type.
+        if (SampleReceiptCorrection.IsSample(receiptType)
+            || SampleReceiptCorrection.IsSample(receipt.ReceiptType)
+                && (!dbContext.CanonicalInventoryEnabled || form.ReceiptType != "Truck receipt" || receipt.IsTransferReceipt
+                    || await dbContext.QcSamples.AnyAsync(x => x.ReceiptId == receipt.Id, cancellationToken)))
+            return "Use Edit Receipt to correct sample information. Receipt type conversion is not supported.";
         var validationError = await ValidateReceiptFormAsync(form, receiptType, cancellationToken);
         if (validationError is not null)
         {

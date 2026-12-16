@@ -270,6 +270,7 @@ public sealed class SampleReceiptCorrectionTests
         Assert.DoesNotContain("ExpectedInventoryStateToken", page);
         Assert.DoesNotContain("TrueUpAllocations", page);
         var form = ReceiptCorrectionRenderedForm.Read(page);
+        await Save(client, new(form) { ["ReceiptType"] = "Truck receipt", ["Reason"] = Reason }, HttpStatusCode.BadRequest);
         ChangeLot(form); form["BinCount"] = "729"; form["Reason"] = Reason;
         await Save(client, form);
         var after = await db.Receipts.AsNoTracking().SingleAsync(x => x.Id == 3234);

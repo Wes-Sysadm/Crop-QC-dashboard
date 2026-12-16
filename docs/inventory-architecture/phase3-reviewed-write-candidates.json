@@ -369,7 +369,7 @@
     "Path": "src/CropQc.Web/Services/DashboardDataService.cs",
     "Classification": "Legacy OFF branch with canonical dispatcher",
     "Reason": "ADR-011 excludes sample quantities from physical receipt evidence and rejects generic sample edits. Reviewed shared Dashboard/Rooms listing reads, filters, permissions and stable grower expansion keys. Existing authoritative snapshots, attention ranking and batched QC profiles are reused; canonical dispatch, destination selectors, export calculations and fenced legacy OFF writes are unchanged. No new physical writer or movement authorization.",
-    "Sha256": "F766CBEAC453B6ADF5C1D95792E7084872524B1381DD3DAB55AD8C4EF6D646F2"
+    "Sha256": "227978C8839998D703029B542B56D483CC7BDBB8EC6223F65A9AA471FE5F3EC5"
   },
   {
     "Path": "src/CropQc.Web/Services/DatabaseStartupDiagnostics.cs",
