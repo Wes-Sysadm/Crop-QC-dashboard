@@ -13,7 +13,8 @@ public sealed partial class InventoryEvidenceLoader
     {
         var requested = original.Positions.Where(p => p.AuthoritativeQuantity > 0 && p.Ledger.Any(l => l.Quantity > 0
             && l.Kind is "TransferIn" or "ReceiptAdminOverride"
-            && !p.Movements.Any(m => m.Incoming && InventoryCohortEvidence.Related(l, m)))).ToArray();
+            && (!p.Movements.Any(m => m.Incoming && InventoryCohortEvidence.Related(l, m))
+                || p.Movements.Any(m => m.Incoming && m.ReceiptId == null && InventoryCohortEvidence.Related(l, m))))).ToArray();
         if (requested.Length == 0) return original;
         var requestedPositions = requested.Select(p => (p.Location.RoomId, p.Identity.Key)).ToHashSet();
         var keys = requested.Select(p => p.Identity.Key).ToHashSet(StringComparer.Ordinal);
@@ -139,6 +140,9 @@ public sealed partial class InventoryEvidenceLoader
                 Ledger = updated.Ledger,
                 Movements = updated.Movements,
                 RecordedArrivals = updated.RecordedArrivals,
+                Receipts = p.Receipts.Concat(peers.SelectMany(x => x.Receipts)
+                    .Where(r => updated.RecordedArrivals.SelectMany(x => x.Cohorts).Any(c => c.ReceiptId == r.Id)))
+                    .DistinctBy(r => r.Id).OrderBy(r => r.Id).ToImmutableArray(),
                 Applications = p.Applications.Concat(peers.SelectMany(x => x.Applications)
                     .Where(a => updated.RecordedArrivals.SelectMany(x => x.Cohorts).SelectMany(x => x.ApplicationIds).Contains(a.Id)))
                     .DistinctBy(a => a.Id).OrderBy(a => a.Id).ToImmutableArray(),

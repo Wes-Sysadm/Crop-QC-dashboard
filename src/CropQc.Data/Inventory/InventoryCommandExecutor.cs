@@ -34,7 +34,7 @@ public sealed partial class InventoryCommandExecutor(IDbContextFactory<CropQcDbC
         if (string.IsNullOrWhiteSpace(key) || key.Length > 60 || command.ActorId <= 0 || !Enum.IsDefined(command.Kind)
             || string.IsNullOrWhiteSpace(command.Reason) || command.Lines.IsDefault
             || command.Lines.IsEmpty && command.Kind is not (InventoryCommandKind.ReceiveStock or InventoryCommandKind.ActivateReceiptInventory or InventoryCommandKind.ReverseLoss or InventoryCommandKind.CancelRun or InventoryCommandKind.ReverseRunEntry or InventoryCommandKind.ReverseDepletion
-                or InventoryCommandKind.CorrectReceiptQuantity or InventoryCommandKind.VoidReceipt or InventoryCommandKind.UpdateReceiptMetadata or InventoryCommandKind.TreatmentReversal or InventoryCommandKind.ImportBaseline or InventoryCommandKind.CorrectReceiptLocation or InventoryCommandKind.CorrectReceiptIdentity or InventoryCommandKind.CorrectOrasDefinition or InventoryCommandKind.AcknowledgeTransfer or InventoryCommandKind.PlaceReceiptCustody or InventoryCommandKind.ReverseReceiptAcknowledgment or InventoryCommandKind.ReverseReceiptPlacement or InventoryCommandKind.ConvertLegacyTransfer) || command.Lines.Length > 100
+                or InventoryCommandKind.CorrectReceiptQuantity or InventoryCommandKind.VoidReceipt or InventoryCommandKind.UpdateReceiptMetadata or InventoryCommandKind.TreatmentReversal or InventoryCommandKind.ImportBaseline or InventoryCommandKind.CorrectReceiptLocation or InventoryCommandKind.CorrectReceiptIdentity or InventoryCommandKind.CorrectOrasDefinition or InventoryCommandKind.AcknowledgeTransfer or InventoryCommandKind.PlaceReceiptCustody or InventoryCommandKind.ReverseReceiptAcknowledgment or InventoryCommandKind.ReverseReceiptPlacement or InventoryCommandKind.ConvertLegacyTransfer or InventoryCommandKind.ReconcileReceiptRoom) || command.Lines.Length > 100
             || command.EffectiveAt > DateTimeOffset.UtcNow || command.Lines.Any(x => x.Quantity <= 0
                 || !x.Source.Identity.IsComplete || string.IsNullOrWhiteSpace(x.Source.ExpectedFingerprint)
                 || string.IsNullOrWhiteSpace(x.TreatmentSignature)))
@@ -50,12 +50,13 @@ public sealed partial class InventoryCommandExecutor(IDbContextFactory<CropQcDbC
             // The migration's physical-write fence rejects older binaries after custody is used.
             await db.Database.ExecuteSqlRawAsync("SELECT set_config('cropqc.receipt_custody_writer', 'compensations-v1', true)", cancellationToken);
             await db.Database.ExecuteSqlRawAsync("SELECT set_config('cropqc.direct_transfer_writer', 'assignments-v1', true)", cancellationToken);
+            await db.Database.ExecuteSqlRawAsync("SELECT set_config('cropqc.room_reconciliation_writer', 'historical-receipt-v1', true)", cancellationToken);
             db.CanonicalCommandTransaction = true;
             try
             {
                 if (command.Kind == InventoryCommandKind.CorrectOrasDefinition) await LockOrasDefinitionAsync(db, cancellationToken);
                 if (command.Kind is InventoryCommandKind.UpdateReceiptMetadata or InventoryCommandKind.ActivateReceiptInventory or InventoryCommandKind.VoidReceipt
-                    or InventoryCommandKind.CorrectReceiptQuantity or InventoryCommandKind.CorrectReceiptIdentity or InventoryCommandKind.CorrectReceiptLocation)
+                    or InventoryCommandKind.CorrectReceiptQuantity or InventoryCommandKind.CorrectReceiptIdentity or InventoryCommandKind.CorrectReceiptLocation or InventoryCommandKind.ReconcileReceiptRoom)
                     Require(await Authentication.OperatorSession.CanEditReceiptAsync(db, command.ActorId, cancellationToken),
                         "Receipts Admin permission is required to edit an existing receipt.");
                 var prior = await db.InventoryCommands.AsNoTracking().SingleOrDefaultAsync(x => x.OperationKey == key, cancellationToken);
@@ -134,6 +135,7 @@ public sealed partial class InventoryCommandExecutor(IDbContextFactory<CropQcDbC
                     InventoryCommandKind.ImportBaseline => await ImportBaselineAsync(db, factory, command, readAt, attempt, cancellationToken),
                     InventoryCommandKind.CorrectReceiptLocation => await CorrectReceiptLocationAsync(db, factory, command, readAt, attempt, cancellationToken),
                     InventoryCommandKind.CorrectOrasDefinition => await CorrectOrasDefinitionAsync(db, command, readAt, cancellationToken),
+                    InventoryCommandKind.ReconcileReceiptRoom => await ReconcileReceiptRoomAsync(db, factory, command, readAt, attempt, cancellationToken),
                     InventoryCommandKind.CorrectReceiptIdentity => await CorrectReceiptIdentityAsync(db, factory, command, readAt, attempt, cancellationToken),
                     InventoryCommandKind.TreatmentReversal => await ReverseCurrentTreatmentAsync(db, factory, command, resolved.Select(x => x.Result).ToArray(), readAt, cancellationToken),
                     _ => await ApplyAsync(db, factory, command, resolved, readAt, attempt, cancellationToken)

@@ -309,7 +309,12 @@ public sealed class InventoryDeductionInvariantService(
                     .DistinctBy(x => x.Id == 0 ? RuntimeHelpers.GetHashCode(x) : x.Id)
                     .ToList();
                 overrideCommands.TryGetValue(receiptOverride.OperationKey, out var overrideCommand);
-                ValidateReceiptOverride(adjustment, receiptOverride, overrideAdjustments, identityCorrection, overrideCommand,
+                if (ReceiptRoomReconciliationReadiness.Handles(receiptOverride.ActionType))
+                {
+                    var failure = await ReceiptRoomReconciliationReadiness.VerifyAsync(dbContext, receiptOverride, overrideAdjustments, overrideCommand, cancellationToken);
+                    if (failure != null) Add("ReceiptRoomReconciliationMismatch", failure);
+                }
+                else ValidateReceiptOverride(adjustment, receiptOverride, overrideAdjustments, identityCorrection, overrideCommand,
                     correctionMovements.Where(x => x.InventoryIdentityCorrectionId == identityCorrection?.Id).ToArray(), Add);
             }
             else if (loss is not null)

@@ -103,6 +103,44 @@
                      data-original-grower-lot="@original.GrowerLotId" data-original-grower-number="@original.GrowerNumber"
                      data-original-fruit-profile="@original.FruitProfileId">
                 <h2 id="overrideReviewTitle">Current receipt evidence</h2>
+                @if (CanonicalMode.Enabled)
+                {
+                    <section aria-labelledby="roomReconciliationTitle">
+                        <h3 id="roomReconciliationTitle">Reconcile documented room history</h3>
+                        <p>Use the existing Save button below. Enter the correction reason and identify the supporting receipt, recorded transaction, room-map review or physical observation. This records a current custody assignment; it does not invent an earlier transfer.</p>
+                        <label for="roomReconciliationMode">Reconciliation</label>
+                        <select id="roomReconciliationMode" name="RoomReconciliationMode">
+                            <option value="">No room reconciliation</option>
+                            @if (preview.RoomReconciliation != null)
+                            {
+                                <option value="QuantityPosting" selected="@(submitted?.RoomReconciliationMode == "QuantityPosting" ? "selected" : null)">Reconcile quantity posting — @preview.RoomReconciliation.CorrectionQuantity bins; facility total stays @preview.RoomReconciliation.FacilityQuantity</option>
+                            }
+                            @if (preview.CanonicalBlocker == null && preview.Balances.Any(b => b.RoomId > 0))
+                            {
+                                <option value="Hold" selected="@(submitted?.RoomReconciliationMode == "Hold" ? "selected" : null)">Keep selected inventory at this facility; room unresolved</option>
+                            }
+                            @if (preview.FacilityHeldBins > 0 && preview.CanonicalBlocker == null)
+                            {
+                                <option value="Place" selected="@(submitted?.RoomReconciliationMode == "Place" ? "selected" : null)">Place facility-held inventory in the selected Room</option>
+                            }
+                        </select>
+                        <p>For unresolved room custody, select the current receipt inventory below and leave the receipt's Room field unchanged. For placement, select the destination in the Room field above.</p>
+                        <label for="roomReconciliationEvidence">Supporting evidence for reconciliation</label>
+                        <textarea id="roomReconciliationEvidence" name="RoomReconciliationEvidence" maxlength="2000">@submitted?.RoomReconciliationEvidence</textarea>
+                        <input type="hidden" name="RoomReconciliationFingerprint" value="@preview.RoomReconciliation?.Fingerprint" />
+                        @if (preview.FacilityHeldBins > 0)
+                        {
+                            <p><strong>Facility held, room unresolved:</strong> @preview.FacilityHeldBins bins. These bins are excluded from room availability until placement.</p>
+                        }
+                        @if (preview.CanonicalBlocker != null)
+                        {
+                            <p>The balances below are authoritative position balances, not independently selectable receipt allocations.</p>
+                            <ul>@foreach (var balance in preview.AuthoritativeRoomBalances)
+                                { <li>@balance.Warehouse / @balance.Room: @balance.CurrentBins bins, lot @balance.Lot</li> }
+                            </ul>
+                        }
+                    </section>
+                }
                 <p id="savedReceiptBinCountWarning" class="notice warning" hidden>The quantity change will be recorded as an audited correction.</p>
                 <p id="savedReceiptIdentityWarning" class="notice warning" hidden>Changing the Grower/Lot identity of a saved Receipt requires an audited identity correction. Historical inventory operations will be retained, and the correction will proceed only when current inventory is safe.</p>
                 @if (preview.HistoricalIdentityCorrectionIsZeroCurrent)
@@ -142,10 +180,10 @@
                     <dt>New bin count</dt><dd><span id="overrideProposedBins">@preview.ReceiptBinCount</span> bins</dd>
                     <dt>Inventory adjustment</dt><dd><span id="overrideBinDelta">0</span> bins</dd>
                     <dt>Removed from selected current inventory</dt><dd><span id="overrideRemovedBins">0</span> bins</dd>
-                    <dt>Current attributable inventory</dt><dd>@preview.CurrentInventory bins</dd>
+                    <dt>Current attributable inventory</dt><dd>@(preview.CanonicalBlocker == null ? $"{preview.CurrentInventory} bins" : "Blocked pending evidence reconciliation; see authoritative balances above")</dd>
                     @if (preview.OriginalRecordedBins is int originalRecorded)
                     { <dt>Original recorded receipt quantity</dt><dd>@originalRecorded bins</dd> }
-                    <dt>Receipt quantity outside proven current custody (review history below)</dt><dd>@preview.ConsumedBins bins</dd>
+                    <dt>Receipt quantity outside proven current custody (review history below)</dt><dd>@(preview.CanonicalBlocker == null ? $"{preview.ConsumedBins} bins" : "Unresolved; do not interpret as consumed or physically missing")</dd>
                     <dt>Current receipt inventory in other rooms/custody (already moved, not consumed)</dt><dd>@preview.Balances.Where(x => x.RoomId != form.RoomId).Sum(x => x.CurrentBins) bins</dd>
                     <dt>Operational history</dt><dd>@preview.BinsRunCount Bins Run line(s), @preview.ActualRunCount Actual Run(s), @preview.TransferCount transfer(s)</dd>
                 </dl>
@@ -179,7 +217,7 @@
                         <input type="hidden" name="ConfirmAdditionalBinsUntreated" value="false" />
                         <p class="muted">If these bins need an earlier treatment attribution, request evidence review before applying this correction.</p>
                     </div>
-                    <p><strong>Current canonical inventory:</strong> @preview.CurrentCanonicalInventory bins</p>
+                    <p><strong>Current canonical inventory:</strong> @(preview.CanonicalBlocker == null ? $"{preview.CurrentCanonicalInventory} bins" : "blocked / unresolved — see authoritative balances above")</p>
                     @if (preview.TrueUpPositions.Count == 0)
                     {
                         <p class="notice warning">No current matching inventory or custody position was found. This true-up cannot be placed automatically.</p>
@@ -328,11 +366,14 @@
             if (destination) destination.hidden = delta <= 0;
             const source = document.getElementById("correctionSourceRoom");
             const locations = document.getElementById("receiptLocationReview");
+            const reconciliation = value("RoomReconciliationMode");
+            const holding = reconciliation === "Hold";
+            const reconcilingWithoutSource = reconciliation === "Place" || reconciliation === "QuantityPosting";
             const needsSource = @JsonSerializer.Serialize(Model.AdminOverridePreview?.Balances.Any(x => x.RoomId > 0 && x.RoomId != original.RoomId) == true);
-            if (locations) locations.hidden = !location && !needsSource && !source?.value;
+            if (locations) locations.hidden = reconcilingWithoutSource || !holding && !location && !needsSource && !source?.value;
             // Keep explicit evidence on validation failure. Empty source is safe: the
             // canonical command auto-selects only a unique proven room allocation.
-            if (source) source.disabled = !location && !needsSource && !source.value;
+            if (source) source.disabled = reconcilingWithoutSource || !holding && !location && !needsSource && !source.value;
             const proposed = document.getElementById("overrideProposedBins");
             if (proposed) proposed.textContent = value("BinCount");
             const change = document.getElementById("overrideBinDelta");

@@ -1,5 +1,6 @@
 using CropQc.Data;
 using CropQc.Data.Entities;
+using CropQc.Data.Inventory;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 
@@ -47,12 +48,14 @@ public sealed record InventoryConservationReport(
     // inventory or claimed physical counts. Conservation includes their paired ledger.
     public IReadOnlyList<UnverifiedTransferAssignment> UnverifiedTransferAssignments { get; init; } = [];
     public IReadOnlyList<InvalidReceiptCompensation> InvalidReceiptCompensations { get; init; } = [];
+    public IReadOnlyList<Guid> InvalidRoomReconciliations { get; init; } = [];
+    public long FacilityRoomUnresolvedBins { get; init; }
     public long TreatmentIdentityDifference => TreatmentIdentityCredit - TreatmentIdentityDebit;
     public bool IsReady => Receiving.MismatchCount == 0 && Global.Difference == 0
         && Facilities.All(x => x.Difference == 0) && UnclassifiedTypes.Count == 0
         && UnbalancedRoomTransfers.Count == 0 && UnbalancedIdentityCorrections.Count == 0
         && InvalidTreatmentIdentityMovements == 0 && TreatmentIdentityDifference == 0
-        && InvalidLocationCorrections.Count == 0 && InvalidReceiptCompensations.Count == 0;
+        && InvalidLocationCorrections.Count == 0 && InvalidReceiptCompensations.Count == 0 && InvalidRoomReconciliations.Count == 0;
 }
 
 public sealed record InvalidLocationCorrection(Guid? CorrectionId, IReadOnlyList<long> AdjustmentIds);
@@ -128,9 +131,10 @@ public sealed partial class InventoryConservationReportService(CropQcDbContext d
             .Select(x => new { x.MovementType, x.BinCount }).ToListAsync(cancellationToken);
         var invalidLocations = await ValidateLocationCorrectionsAsync(allRows, cancellationToken);
         var invalidCompensations = await ValidateReceiptCompensationsAsync(allRows, cancellationToken);
+        var roomReconciliations = await ValidateRoomReconciliationsAsync(allRows, cancellationToken);
         return new(receiving, facilities, global,
             effective.Where(x => !IsKnownMovement(x.AdjustmentType) && !IsLocationMovement(x.AdjustmentType)
-                && x.AdjustmentType != "ReceiptPlacementReversal").Select(x => x.AdjustmentType).Distinct().Order().ToList(),
+                && x.AdjustmentType != "ReceiptPlacementReversal" && !IsRoomReconciliationMovement(x.AdjustmentType)).Select(x => x.AdjustmentType).Distinct().Order().ToList(),
             pairs.Where(x => x.RoomTransferId != null).GroupBy(x => x.RoomTransferId!.Value)
                 .Where(x => x.Sum(y => (long)y.ChangeAmount) != 0).Select(x => x.Key).ToList(),
             pairs.Where(x => x.InventoryIdentityCorrectionId != null).GroupBy(x => x.InventoryIdentityCorrectionId!.Value)
@@ -146,8 +150,10 @@ public sealed partial class InventoryConservationReportService(CropQcDbContext d
             (await db.ReceiptCustodyAcknowledgments.SumAsync(x => (long?)x.Quantity, cancellationToken) ?? 0)
                 - (await db.ReceiptCustodyReversals.Where(x => x.PlacementId == null).SumAsync(x => (long?)x.Quantity, cancellationToken) ?? 0)
                 + (await db.ReceiptCustodyReversals.Where(x => x.PlacementId != null).SumAsync(x => (long?)x.Quantity, cancellationToken) ?? 0)
-                - (await db.ReceiptCustodyPlacements.SumAsync(x => (long?)x.Quantity, cancellationToken) ?? 0))
+                - (await db.ReceiptCustodyPlacements.SumAsync(x => (long?)x.Quantity, cancellationToken) ?? 0) + roomReconciliations.Held)
         {
+            InvalidRoomReconciliations = roomReconciliations.Invalid,
+            FacilityRoomUnresolvedBins = roomReconciliations.Held,
             InvalidLocationCorrections = invalidLocations,
             InvalidReceiptCompensations = invalidCompensations,
             UnverifiedTransferAssignments = await db.RoomTransfers.AsNoTracking()
@@ -282,6 +288,8 @@ public sealed partial class InventoryConservationReportService(CropQcDbContext d
                 or TruckReceiptReconciliationService.ReopenDestination or "ReceiptPlacementReversal" => "Inter-crew custody (net room movement)",
             "TransferIn" or "TransferOut" => "Internal transfers",
             "InventoryIdentityCorrection" => "Identity/location corrections",
+            ReceiptRoomQuantityProof.Action => "Historical room quantity reconciliation (net zero)",
+            ReceiptFacilityCustodyProof.Hold or ReceiptFacilityCustodyProof.Place => "Facility-held custody (net room assignment)",
             _ => "UNCLASSIFIED: " + x.AdjustmentType
         };
 }

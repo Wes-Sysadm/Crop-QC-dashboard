@@ -1,6 +1,6 @@
 # Crop QC business rules
 
-Specification version: **1.3.0**. ADR-009 records Wes's explicit owner-approved direct transfer and unverified source-assignment policy of 2026-11-05. This revision becomes effective after normal adoption on main; the development instruction authorizes no merge, deployment or production conversion. ADR-008's Admin receipt-edit policy and ADR-007's release safeguards remain unchanged. See the [direct-transfer approval and implementation record](../inventory-architecture/direct-location-transfers.md) and [release approval record](RELEASE_AUTHORIZATION.md). Changes follow [the change procedure](CHANGE_PROCEDURE.md). [Traceability](traceability.json) records implementation, executable evidence and gaps, not universal certification.
+Specification version: **1.4.0**. ADR-010 records Wes's explicit approval of accounting corrections for already-held fruit in sealed rooms on December 4, 2026. See the [approval and implementation record](../inventory-architecture/historical-receipt-room-reconciliation.md). This revision becomes effective after normal adoption on main; development authorizes no merge, deployment or production correction. ADR-001–009 retain their unrelated safeguards. See the [direct-transfer record](../inventory-architecture/direct-location-transfers.md) and [release approval record](RELEASE_AUTHORIZATION.md). Changes follow [the change procedure](CHANGE_PROCEDURE.md). [Traceability](traceability.json) records implementation, executable evidence and gaps, not universal certification.
 
 This is the single normative business-rule catalog. Existing inventory phase documents remain detailed technical contracts and historical evidence, not competing business-policy owners. Their dated implementation/release status is not current production status. A more specific compatible constraint still applies; contradictions require resolution, not a silent override.
 
@@ -89,6 +89,13 @@ Receipt workflow, not historical records or unrelated operation checks.
 ## ROOM-001 — Consistent room eligibility
 
 Valid fruit can enter eligible open rooms under the same supported evidence/eligibility contract. Enforce actual permission, facility, seal and operation constraints. An unrelated historical projection defect must not arbitrarily block a valid operation whose required authority/treatment evidence is sufficient. This does not waive strict release readiness or authorize bypassing an unresolved operation-specific proof.
+
+Audited receipt identity correction of already-held fruit and evidence-backed
+reconciliation of an earlier misposted quantity reduction may update accounting
+in an active sealed room. These operations do not assert physical movement.
+Physical room moves and new placements still require eligible unsealed rooms.
+Origin, treatment, conservation, administrator, reason and audit requirements
+remain in force. See ADR-010 and its explicit owner approval.
 
 ## AUD-001 — Historical evidence
 
