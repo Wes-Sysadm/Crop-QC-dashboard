@@ -1016,6 +1016,7 @@
         "src/CropQc.Web/Services/DashboardDataService.RoomQuality.cs",
         "src/CropQc.Web/Services/CanonicalQcFruitIdentity.cs",
         "src/CropQc.Web/Services/DashboardDataService.RoomExport.cs",
+        "src/CropQc.Web/Services/DashboardDataService.RoomExportEvidence.cs",
         "src/CropQc.Web/Services/RoomDashboardWorkbook.cs",
         "src/CropQc.Web/Views/Shared/_RoomCard.cshtml",
         "src/CropQc.Web/Views/Shared/_RoomFilters.cshtml",
@@ -1024,7 +1025,25 @@
       "tests": [
         {
           "type": "CropQc.Api.Tests.RoomDashboardExportTests",
-          "member": "Single_room_workbook_reuses_profiles_and_has_numeric_cells_native_charts_and_valid_references",
+          "member": "Supported_pressure_history_preserves_thirty_days_and_independent_weighting",
+          "kind": "postgres",
+          "required": false
+        },
+        {
+          "type": "CropQc.Api.Tests.RoomDashboardExportTests",
+          "member": "Defect_inspections_count_actual_fruit_not_sizes_and_preserve_incomplete_evidence",
+          "kind": "postgres",
+          "required": false
+        },
+        {
+          "type": "CropQc.Api.Tests.RoomDashboardExportTests",
+          "member": "Multiple_receipts_pool_evidence_once_and_shared_lot_matches_each_occupied_room",
+          "kind": "postgres",
+          "required": false
+        },
+        {
+          "type": "CropQc.Api.Tests.RoomDashboardExportTests",
+          "member": "Single_room_workbook_reuses_profiles_and_has_numeric_cells_and_valid_print_settings",
           "kind": "postgres",
           "required": false
         },
