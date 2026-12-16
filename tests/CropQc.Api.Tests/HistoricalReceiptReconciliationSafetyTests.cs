@@ -115,7 +115,7 @@ public sealed partial class HistoricalReceiptReconciliationTests
         Assert.Equal(before, await f.Snapshot());
     }
 
-    private static async Task<InventoryCommand> Reconciliation(Fixture f, string mode = "Hold", string evidence = "Documented current facility custody")
+    internal static async Task<InventoryCommand> Reconciliation(Fixture f, string mode = "Hold", string evidence = "Documented current facility custody")
     {
         await using var db = f.CreateDbContext();
         var state = (await new InventoryReceiptAvailability(db).ReadAsync(100000, default))!;

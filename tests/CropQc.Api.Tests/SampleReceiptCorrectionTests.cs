@@ -125,6 +125,73 @@ public sealed class SampleReceiptCorrectionTests
         }
     }
 
+    [InventoryPostgresTheory]
+    [InlineData("Lot sample")]
+    [InlineData("Door sample")]
+    public async Task Reconciled_database_allows_nonposting_receipts_and_audited_sample_saves_only(string type)
+    {
+        await using var f = await Fixture.Create(receiptAdmin: false);
+        await Seed(f, type, "Admin");
+        await using var db = f.CreateDbContext();
+        await HistoricalReceiptReconciliationTests.ApplyRoomReconciliationMigration(db);
+        var held = await f.Execute(await HistoricalReceiptReconciliationTests.Reconciliation(f));
+        Assert.True(held.Status == InventoryCommandStatus.Committed, held.Detail);
+        var dashboard = CanonicalReceivingWorkflowTests.Dashboard(db,
+            new InventoryCommandExecutor(new CanonicalActualRunWorkflowTests.EnabledFactory(f.Connection)), truckReceipts: true);
+        var balance = await f.Physical(9002);
+        foreach (var transfer in new[] { false, true })
+        {
+            var created = await dashboard.CreateReceiptAsync(new()
+            {
+                CropYear = 2026,
+                ConfirmCropYear = true,
+                ReceivedAt = DateTimeOffset.UtcNow,
+                CompuTechReceiptId = transfer ? "UNMATCHED" : "NEW-SAMPLE",
+                WarehouseId = 9001,
+                RoomId = 9002,
+                FruitProfileId = 9004,
+                GrowerLotId = 100000,
+                BinCount = 32,
+                ReceiptType = transfer ? "Truck receipt" : type,
+                IsTransferReceipt = transfer
+            }, default);
+            Assert.Null(created.Error);
+            Assert.NotNull(created.ReceiptId);
+            Assert.False(await db.RoomInventoryAdjustments.AnyAsync(x => x.ReceiptId == created.ReceiptId));
+        }
+        Assert.Equal(balance, await f.Physical(9002));
+        await using (var mixed = f.CreateDbContext())
+        await using (var tx = await mixed.Database.BeginTransactionAsync())
+        {
+            var sample = await mixed.Receipts.SingleAsync(x => x.Id == 3234);
+            sample.BinCount = 729;
+            (await mixed.Receipts.SingleAsync(x => x.Id == 100000)).BinCount++;
+            mixed.AuditLogs.Add(new() { Action = "CorrectSample", EntityName = "SampleReceiptCorrection", EntityKey = "mixed" });
+            await Assert.ThrowsAsync<InvalidOperationException>(() => ReceiptEvidenceWriter.SaveAsync(mixed, sample, default));
+            await tx.RollbackAsync();
+        }
+        await using var host = new ReceiptLocationHttpTests.ReceiptHost(f.Connection);
+        using var client = Client(host);
+        var form = ReceiptCorrectionRenderedForm.Read(await client.GetStringAsync(Path));
+        ChangeLot(form);
+        form["BinCount"] = "729";
+        form["Reason"] = Reason;
+        var ignored = new Dictionary<string, string> { ["Receipts"] = "\"Id\" <> 3234", ["AuditLogs"] = "\"EntityName\" <> 'SampleReceiptCorrection'" };
+        var before = await f.Snapshot(ignored);
+        await Save(client, form);
+        await Save(client, form);
+        Assert.Equal(before, await f.Snapshot(ignored));
+        Assert.Single(await db.AuditLogs.Where(a => a.EntityName == "SampleReceiptCorrection").ToListAsync());
+        Assert.Equal(729, (await db.Receipts.AsNoTracking().SingleAsync(r => r.Id == 3234)).BinCount);
+        await using var oldWriter = new Npgsql.NpgsqlConnection(f.Connection);
+        await oldWriter.OpenAsync();
+        await using var write = new Npgsql.NpgsqlCommand("UPDATE \"Receipts\" SET \"BinCount\"=\"BinCount\" WHERE \"Id\"=3234", oldWriter);
+        var error = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => write.ExecuteNonQueryAsync());
+        Assert.Contains("compatible canonical writer", error.MessageText);
+        var placed = await f.Execute(await HistoricalReceiptReconciliationTests.Reconciliation(f, "Place"));
+        Assert.True(placed.Status == InventoryCommandStatus.Committed, placed.Detail);
+    }
+
     private static void ChangeLot(Dictionary<string, string> form)
     {
         form["GrowerLotId"] = "200002"; form["GrowerNumber"] = "1560"; form["GrowerName"] = "GA Orchard ORG CHIL";

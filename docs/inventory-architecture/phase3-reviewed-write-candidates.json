@@ -368,8 +368,8 @@
   {
     "Path": "src/CropQc.Web/Services/DashboardDataService.cs",
     "Classification": "Legacy OFF branch with canonical dispatcher",
-    "Reason": "ADR-011 excludes sample quantities from physical receipt evidence and rejects generic sample edits. Reviewed shared Dashboard/Rooms listing reads, filters, permissions and stable grower expansion keys. Existing authoritative snapshots, attention ranking and batched QC profiles are reused; canonical dispatch, destination selectors, export calculations and fenced legacy OFF writes are unchanged. No new physical writer or movement authorization.",
-    "Sha256": "227978C8839998D703029B542B56D483CC7BDBB8EC6223F65A9AA471FE5F3EC5"
+    "Reason": "Checked non-posting receipt creation uses ReceiptEvidenceWriter. Checked non-posting receipt creation uses ReceiptEvidenceWriter. ADR-011 excludes sample quantities from physical receipt evidence and rejects generic sample edits. Reviewed shared Dashboard/Rooms listing reads, filters, permissions and stable grower expansion keys. Existing authoritative snapshots, attention ranking and batched QC profiles are reused; canonical dispatch, destination selectors, export calculations and fenced legacy OFF writes are unchanged. No new physical writer or movement authorization.",
+    "Sha256": "E549C13DEDE6C21CD248C01F25D09A6EACEC7BCC9562A96C3520B67C52F94C87"
   },
   {
     "Path": "src/CropQc.Web/Services/DatabaseStartupDiagnostics.cs",
@@ -516,10 +516,16 @@
     "Sha256": "E3D393921BD0F1F553FDF54109204AF8E2283E978062E7A8228D985BC919CFB5"
   },
   {
+    "Sha256": "3DB12987715D415428329FCCAE5E499AB09FD15E05E146C1BD1B83BF03E50302",
+    "Classification": "Nonphysical or read-only",
+    "Path": "src/CropQc.Web/Services/ReceiptEvidenceWriter.cs",
+    "Reason": "Transaction-local ADR-010 compatibility only for one new sample, a pending transfer with its lines or one authorized sample revision plus audit. No canonical capability. Migrated PostgreSQL tests retain custody, block older writers and place held stock."
+  },
+  {
     "Path": "src/CropQc.Web/Services/SampleReceiptCorrection.cs",
     "Classification": "Nonphysical or read-only",
-    "Reason": "ADR-011 permits only persisted Lot/Door Sample field changes plus an atomic audit. Live facility and edit checks, receipt and retry locks, contradictory physical-link rejection, no canonical capability. Synthetic cross-table snapshots cover both sample types.",
-    "Sha256": "104E9219B17461DC495976415F5DAC2D1110D0CC65FB0CC557494E263E421388"
+    "Reason": "ADR-011 permits only persisted Lot/Door Sample field changes plus an atomic audit. Live facility and edit checks, receipt and retry locks, contradictory physical-link rejection, no canonical capability. ReceiptEvidenceWriter verifies the non-posting change set under the ADR-010 fence. Cross-table snapshots cover both sample types.",
+    "Sha256": "5A0AF7478FE1AC19DEE2D77EE10E52210BDE794927BFA374A50480872090A653"
   },
   {
     "Path": "src/CropQc.Web/Services/ReceiptInventoryOverrideService.cs",

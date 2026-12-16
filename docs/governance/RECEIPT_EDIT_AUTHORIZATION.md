@@ -25,6 +25,14 @@ the original weighting rules and never treat a sample as a physical receipt.
 Keep all Truck and transfer safeguards and never convert types. API metadata
 and inventory override commands are not alternate sample correction routes.
 
+After the first ADR-010 reconciliation, PostgreSQL checks every receipt write.
+The web application identifies compatible non-posting saves only within the
+transaction for a new sample, an unmatched transfer receipt with its variety
+lines, or one verified sample correction with its audit. The canonical command
+guard remains active. Other receipt or ledger changes cannot share that save.
+The migration-backed Lot and Door tests hold physical stock, exercise these
+writes, verify older writers remain blocked, then place the held stock.
+
 No schema migration, backfill or message delivery. Rolling back the application
 restores the prior access restriction and leaves corrected data and audits intact.
 A reversal of a legitimate edit requires another reviewed correction.

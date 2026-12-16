@@ -164,7 +164,7 @@ public sealed class SampleReceiptCorrection(CropQcDbContext db, IUserAccessServi
                 BeforeValuesJson = JsonSerializer.Serialize(before),
                 AfterValuesJson = JsonSerializer.Serialize(new { Intent = intent, Reason = form.Reason.Trim(), Receipt = Snapshot(profile) })
             });
-            await db.SaveChangesAsync(ct);
+            await ReceiptEvidenceWriter.SaveAsync(db, receipt, ct);
             await transaction.CommitAsync(ct);
             return new(null, null);
         }

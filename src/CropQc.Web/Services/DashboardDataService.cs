@@ -1730,7 +1730,7 @@ public sealed partial class DashboardDataService(
             return new(result.Effects.FirstOrDefault()?.ParentId, form.CompuTechReceiptId, CropQc.Shared.Inventory.CanonicalInventoryMessages.Result(result));
         }
 
-        await using var inventoryTransaction = IsInventoryReceiptType(receiptType)
+        await using var inventoryTransaction = IsInventoryReceiptType(receiptType) || dbContext.Database.IsNpgsql()
             ? await BeginInventoryTransactionIfSupportedAsync(cancellationToken)
             : null;
         if (IsInventoryReceiptType(receiptType))
@@ -1813,9 +1813,9 @@ public sealed partial class DashboardDataService(
         }
         dbContext.Receipts.Add(receipt);
 
-        await dbContext.SaveChangesAsync(cancellationToken);
         if (!IsInventoryReceiptType(receiptType) || receipt.IsTransferReceipt)
         {
+            await ReceiptEvidenceWriter.SaveAsync(dbContext, receipt, cancellationToken);
             if (receipt.IsTransferReceipt)
                 await AddAuditAsync("CreateTransferReceipt", nameof(Receipt), receipt.Id.ToString(), (await GetCurrentUserAsync(cancellationToken))?.Email ?? "unknown", null, "Awaiting manual transfer match; no inventory created.", cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
@@ -1823,6 +1823,7 @@ public sealed partial class DashboardDataService(
             return new(receipt.Id, receipt.CompuTechReceiptId, null);
         }
 
+        await dbContext.SaveChangesAsync(cancellationToken);
         var currentUser = await GetCurrentUserAsync(cancellationToken);
         AddRoomInventoryAdjustment(
             receipt,
