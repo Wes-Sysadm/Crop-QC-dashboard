@@ -969,6 +969,10 @@ public sealed class ActualRunForm
 
 public sealed class ActualRunLineForm
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? PackingMode { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, int>? Allocation { get; set; }
     public string CanonicalFingerprint { get; set; } = "";
     public string InventoryKey { get; set; } = "";
     public string TreatmentSignature { get; set; } = "";
@@ -1051,7 +1055,8 @@ public sealed record BinsRunInventoryOptionViewModel(
     long? TreatmentReceiptId = null,
     bool IsAvailable = true,
     string? UnavailableReason = null,
-    string CanonicalFingerprint = "");
+    string CanonicalFingerprint = "",
+    CropQc.Shared.Inventory.PackingPlan? PackingPlan = null, string? PackingDiagnostic = null);
 
 public sealed class ActualRunHistoryItemViewModel
 {

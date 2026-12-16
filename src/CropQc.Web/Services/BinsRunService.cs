@@ -1911,7 +1911,10 @@ public sealed partial class BinsRunService(
                 $"{LedgerInventoryKey(x.WarehouseId, x.RoomId, x.CropYear, x.LotNumber, x.Variety, x.FruitProfileId, x.GrowerLotId)}|{x.TreatmentSignature}|{(dbContext.CanonicalInventoryEnabled ? null : sourceSegments.GetValueOrDefault(x.Id))}|{x.BinsRun}")
             .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
             .ToList();
-        var submitted = submittedLines
+        var submitted = submittedLines.SelectMany(x => x.PackingMode != null && x.Allocation is { Count: > 0 } split
+            && split.All(g => g.Value >= 0) && split.Sum(g => (long)g.Value) == x.BinsRun
+                ? split.Where(g => g.Value > 0).Select(g => new ActualRunLineForm { InventoryKey = x.InventoryKey, TreatmentSignature = g.Key, BinsRun = g.Value })
+                : new[] { x })
             .Where(x => !string.IsNullOrWhiteSpace(x.InventoryKey) || x.BinsRun != 0)
             .Select(x => $"{x.InventoryKey.Trim()}|{x.TreatmentSignature.Trim()}|{(dbContext.CanonicalInventoryEnabled ? null : x.TreatmentSegmentId)}|{x.BinsRun}")
             .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)

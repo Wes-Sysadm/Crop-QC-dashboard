@@ -104,8 +104,8 @@
   {
     "Path": "src/CropQc.Data/Inventory/InventoryCommandOperations.cs",
     "Classification": "Canonical infrastructure",
-    "Reason": "Reviewed ADR-009 direct and compensating transfer paths. Only direct kinds bypass the old Truck Receipt route prerequisite. Correction validates original ledger and movement links, bounds surviving allocations, records current-time compensation and evidence, and forbids unverified destinations other than the original source. Existing origin, treatment, funding and destination delta checks remain authoritative.",
-    "Sha256": "D26F2810E6A368106AA14E765527B8E984DF9A5491924C3785DAE0C646B3C0BF"
+    "Reason": "Reviewed ADR-011 Actual Run allocation validation and audit inside the existing Serializable command. Receipt-specific portions are reserved before shared projection consumption. Reviewed ADR-009 direct and compensating transfer paths. Only direct kinds bypass the old Truck Receipt route prerequisite. Correction validates original ledger and movement links, bounds surviving allocations, records current-time compensation and evidence, and forbids unverified destinations other than the original source. Existing origin, treatment, funding and destination delta checks remain authoritative.",
+    "Sha256": "F01CECED2BEF8B532214C0DFFB7F83577E504E92DDFD9F8CA2B3F07205729FCA"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryCommandOrasDefinition.cs",
@@ -183,7 +183,7 @@
     "Path": "src/CropQc.Data/Inventory/InventoryCommandRunRevisions.cs",
     "Classification": "Canonical infrastructure",
     "Reason": "Executor-owned transaction; immutable journal, audited physical effects and proof-based projection lifecycle.",
-    "Sha256": "6F00A93F645FE3BA2567A1807994BB8DE5CD783F8A6052579B3887F630FFCF5B"
+    "Sha256": "B2ED5A1CABB747A25A7EC29F639B617F7DE5A1FFA4BB4BB8A407D8FDAEBDFE4C"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryCommandTransitEdits.cs",
@@ -207,7 +207,7 @@
     "Path": "src/CropQc.Data/Inventory/InventoryEvidenceLoader.cs",
     "Classification": "Nonphysical or read-only",
     "Reason": "Shared read-only evidence/resolver/preview infrastructure; Add operates on local collections, no physical SaveChanges.",
-    "Sha256": "9C205A0F0E4C483A1224097A42C0914766A0BE586128661143879F3201D52953"
+    "Sha256": "48271FC29CDA6EE3F953C73DF54FA5728D212B668C8DE3614FE92B9BFBC5D100"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryOriginGuard.cs",
@@ -231,7 +231,7 @@
     "Path": "src/CropQc.Data/Inventory/InventoryRunCorrectionAvailability.cs",
     "Classification": "Nonphysical or read-only",
     "Reason": "Shared read-only evidence/resolver/preview infrastructure; Add operates on local collections, no physical SaveChanges.",
-    "Sha256": "5D9BC090891A517B51315C0C540EC0C97D600DF4294942BEE7DBEBD5F6D80B94"
+    "Sha256": "F448227AD80D9A57F6E2B37C62AF275319B9F95FCA31E1C691C23F22049A892A"
   },
   {
     "Path": "src/CropQc.Data/Inventory/OrasDefinitionCorrection.cs",
@@ -279,13 +279,13 @@
     "Path": "src/CropQc.Shared/Inventory/InventoryAvailabilityResolver.cs",
     "Classification": "Nonphysical or read-only",
     "Reason": "Reviewed receipt-specific evidence selection only: reads canonical evidence and adds to local collections; no physical SaveChanges, SQL mutation, writer capability or readiness exemption.",
-    "Sha256": "BFD52E7454D5AF07B43BC2E8440216E6A5A998BF4051E3B952E4788306E1B062"
+    "Sha256": "2AE875BE20BCC33E01AB747E0793A3B0081A08BA6B8CB22874AF6F518A23EB33"
   },
   {
     "Path": "src/CropQc.Shared/Inventory/InventoryEventReplay.cs",
     "Classification": "Nonphysical or read-only",
     "Reason": "Read-only origin/custody validation or pure event replay; Add operates on local evidence collections, not persisted physical records.",
-    "Sha256": "7F1E32FF243442EF763FA818813127944C2AF67CC120390058D03AB1BF668DD6"
+    "Sha256": "D0C87EA4B2DC91B62D75BAEA3CDE13B47BEC19B6A530BA06539A7627BD250B01"
   },
   {
     "Path": "src/CropQc.Shared/Storage/GoogleDriveStorageService.cs",
@@ -339,13 +339,13 @@
     "Path": "src/CropQc.Web/Services/BinsRunService.Canonical.cs",
     "Classification": "Canonical service adapter",
     "Reason": "Builds typed intent from canonical evidence and calls executor; metadata-only participants do not gain the physical capability.",
-    "Sha256": "0E488E3C546ADB611B5E4DF4CFECE14101AF77574A16EA3DFCD91300A728E1C8"
+    "Sha256": "C04242CEBDA3FFF78A825F9EBFE222FC9306A423088C851DFCA3C3E033EA7177"
   },
   {
     "Path": "src/CropQc.Web/Services/BinsRunService.cs",
     "Classification": "Legacy OFF branch with canonical dispatcher",
     "Reason": "Ordinary physical entry points dispatch on the global gate. Retained legacy body cannot save physical effects while ON; registered adapter tests exercise the canonical path.",
-    "Sha256": "88229A99A9C35BFB64F952B2DDBC6F5E3F3E0F5755FABA1B6FCE9ED81845940C"
+    "Sha256": "45DFE1C262B8D7F328E3FF22DA659ABCE40398DE8F14193557C5CF3FF00C4AD2"
   },
   {
     "Path": "src/CropQc.Web/Services/CanonicalQcFruitIdentity.cs",

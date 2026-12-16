@@ -31,7 +31,8 @@ internal static class CanonicalTreatmentSelections
                 AuthoritativeBins: r.AuthoritativeQuantity)];
             var selections = MovementSlices(r).Select(slice => new TreatmentSegmentSelection(
                 r.Identity.Key, slice.Signature, slice.State, slice.Quantity,
-                slice.State == "Untreated" ? "Untreated" : "Confirmed treatment",
+                (slice.State == "Untreated" ? "Untreated" : "Confirmed treatment")
+                    + (r.HasAccountingAllocation ? " · packing balance is an accounting allocation" : ""),
                 r.ReceiptProvenance.Confidence == InventoryConfidence.Proven && r.ReceiptProvenance.ReceiptIds.Length == 1 ? r.ReceiptProvenance.ReceiptIds[0] : null,
                 null, slice.Confidence == InventoryConfidence.Proven, CanonicalFingerprint: r.Watermark.Fingerprint,
                 AuthoritativeBins: r.AuthoritativeQuantity)).ToList();

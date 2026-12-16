@@ -148,6 +148,48 @@ public sealed class ActualRunCorrectionAvailabilityHttpTests
         }
     }
 
+    [InventoryPostgresFact]
+    public async Task Rendered_mixed_lot_binds_one_total_and_rechecks_every_proposed_group()
+    {
+        await using var f = await Fixture.Create(0, receiptAdmin: false);
+        await using var db = f.CreateDbContext();
+        var role = new Role { Name = "Actual Runs", NormalizedName = "ACTUAL RUNS" };
+        foreach (var area in new[] { ApplicationAreas.ActualRuns, ApplicationAreas.BinsRun })
+            role.PageAccesses.Add(new() { AreaKey = area, AccessLevel = "Admin" });
+        db.UserRoles.Add(new() { UserId = 8000, Role = role });
+        await ActualRunPackingTests.Seed(db);
+        await using var host = new RunHost(f.Connection);
+        using var client = host.Client();
+        const string path = "/BinsRun/ActualRuns";
+        var html = await client.GetStringAsync("/BinsRun?Section=Actual&WarehouseId=9001&RoomIds=9002");
+        var form = Form(html, path);
+        var row = Assert.Single(Regex.Matches(form, "<tr data-actual-run-row.*?</tr>", RegexOptions.Singleline)
+            .Select(m => m.Value), r => r.Contains("PACK-50002"));
+        Assert.Equal(6, Regex.Matches(row, "data-split=").Count);
+        Assert.Single(Regex.Matches(row, "data-bins-pulled"));
+        Assert.Contains("Automatic LIFO", row);
+        var fields = Fields(form);
+        foreach (var field in Fields(row.Replace("disabled", ""), false)) fields[field.Key] = field.Value;
+        var prefix = $"Lines[{fields["Lines.Index"]}].";
+        fields["SalesDeskId"] = (await db.SalesDesks.Where(x => x.IsActive).Select(x => x.Id).FirstAsync()).ToString();
+        fields["RunFacilityWarehouseId"] = "9001";
+        fields[prefix + "BinsRun"] = "274";
+        fields[prefix + "PackingMode"] = "Automatic";
+        fields[prefix + "Allocation[u]"] = "176";
+        foreach (var (id, bins) in new[] { (201, 18), (202, 20), (203, 28), (204, 20), (205, 12) })
+            fields[prefix + $"Allocation[u|a:{id}]"] = bins.ToString();
+        fields[prefix + "Allocation[u|a:205]"] = "11";
+        var rejected = await client.PostAsync(path, new FormUrlEncodedContent(fields));
+        Assert.Contains("split changed", host.Error(rejected));
+        Assert.False(await db.ActualRuns.AnyAsync());
+        await client.GetAsync(rejected.Headers.Location);
+        fields[prefix + "Allocation[u|a:205]"] = "12";
+        var saved = await client.PostAsync(path, new FormUrlEncodedContent(fields));
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        Assert.Empty(host.Error(saved));
+        Assert.Equal(274, await db.BinsRunEntries.SumAsync(x => x.BinsRun));
+    }
+
     private static string Form(string html, string action) => Assert.Single(Regex.Matches(html, "<form\\b[^>]*>.*?</form>", RegexOptions.Singleline)
         .Select(x => x.Value), x => x.Contains("action=\"" + action + "\"", StringComparison.Ordinal));
 

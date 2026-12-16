@@ -60,8 +60,11 @@ public sealed partial class InventoryCommandExecutor
             Require(r.IsOperable && r.AvailableQuantity >= line.Quantity, "Current stock plus exact same-run restoration cannot cover the correction.");
             Require(!inputs.Any(x => x.Result.PositionKey == r.PositionKey && x.Line.TreatmentSignature == line.TreatmentSignature), "Duplicate corrected run slice.");
             inputs.Add((refreshed, e, r));
-            await NormalizePositionAsync(db, factory, c, e, r, now, attempt, ct);
         }
+        var originFailure = await InventoryOriginGuard.ValidateAsync(db, inputs.Select(x => x.Evidence).DistinctBy(e => e.Watermark.Fingerprint), now, ct);
+        Require(originFailure == null, originFailure ?? "Replacement origin validation failed.");
+        foreach (var input in inputs.DistinctBy(x => x.Result.PositionKey))
+            await NormalizePositionAsync(db, factory, c, input.Evidence, input.Result, now, attempt, ct);
         var run = await db.ActualRuns.SingleAsync(x => x.Id == c.PhysicalParentId, ct);
         var revision = await db.ActualRunRevisions.SingleAsync(x => x.ActualRunId == run.Id && x.IsCurrent, ct);
         var consumed = await ApplyAsync(db, factory, c with { Kind = InventoryCommandKind.Dump }, inputs, now, attempt, ct, run, revision);

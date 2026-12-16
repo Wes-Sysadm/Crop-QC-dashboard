@@ -72,7 +72,13 @@ public sealed partial class InventoryEvidenceLoader(CropQcDbContext db) : IInven
         var rowQuery = db.RoomInventoryAdjustments.AsNoTracking().Where(x =>
             (scope.WarehouseId == null || x.WarehouseId == scope.WarehouseId) && (roomIds == null || roomIds.Contains(x.RoomId)));
         if (historyLots != null) rowQuery = rowQuery.Where(x => historyLots.Contains(x.LotNumber.Trim().ToUpper()));
-        var rows = await Bounded(rowQuery, ct);
+        var physicalRows = await Bounded(rowQuery.Select(x => new
+        {
+            Row = x,
+            Unverified = x.RoomTransfer != null && x.RoomTransfer.PhysicalLocationVerified == false
+        }), ct);
+        var unverified = physicalRows.Where(x => x.Unverified).Select(x => x.Row.Id).ToHashSet();
+        var rows = physicalRows.Select(x => x.Row).ToList();
         var segmentQuery = db.TreatmentLineageSegments.AsNoTracking().Where(x =>
             (scope.WarehouseId == null || x.WarehouseId == scope.WarehouseId) && (roomIds == null || roomIds.Contains(x.RoomId)));
         if (historyKeys != null)
@@ -143,8 +149,25 @@ public sealed partial class InventoryEvidenceLoader(CropQcDbContext db) : IInven
             .Concat(segments.Where(x => x.FruitProfileId != null).Select(x => x.FruitProfileId!.Value)).Distinct().ToArray();
         var profiles = await db.FruitProfiles.AsNoTracking().Where(x => profileIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
         var adjustmentIds = rows.Select(x => x.Id).ToArray();
+        var placementIds = rows.Where(l => l.AdjustmentType == InterCrewTransferAdjustmentTypes.Receive).Select(l => l.Id).ToArray();
+        var placements = placementIds.Length == 0 ? [] : await Bounded(db.ReceiptCustodyPlacements.AsNoTracking()
+            .Where(p => placementIds.Contains(p.InventoryAdjustmentId)), ct);
+        var placementTimes = new Dictionary<long, DateTimeOffset>();
+        foreach (var placement in placements)
+        {
+            var leg = rows.Single(l => l.Id == placement.InventoryAdjustmentId);
+            if (placement.Quantity == leg.ChangeAmount && placement.PlacedAt <= asOf
+                && movements.Any(m => m.Id == placement.MovementId && m.BinCount == placement.Quantity
+                    && m.DestinationRoomId == leg.RoomId && m.InterCrewTransferId == leg.InterCrewTransferId))
+                placementTimes[leg.Id] = placement.PlacedAt;
+            else unverified.Add(leg.Id);
+        }
         var runParents = await db.BinsRunEntries.AsNoTracking().Where(x => adjustmentIds.Contains(x.InventoryAdjustmentId))
-            .Select(x => new { x.Id, x.InventoryAdjustmentId }).ToListAsync(ct);
+            .Select(x => new { x.Id, x.InventoryAdjustmentId, x.TreatmentSummarySnapshot, x.IsReversed }).ToListAsync(ct);
+        var packing = await ReadPackingAsync(db, runParents.Where(x => x.TreatmentSummarySnapshot != null)
+            .Select(x => x.InventoryAdjustmentId), ct);
+        var activePacking = runParents.Where(x => !x.IsReversed && packing.ContainsKey(x.InventoryAdjustmentId))
+            .Select(x => x.InventoryAdjustmentId).ToHashSet();
         var entryByAdjustment = runParents.GroupBy(x => x.InventoryAdjustmentId).Where(x => x.Count() == 1)
             .ToDictionary(x => x.Key, x => x.Single().Id);
 
@@ -185,7 +208,14 @@ public sealed partial class InventoryEvidenceLoader(CropQcDbContext db) : IInven
                     && x.GrowerLotId == identity.GrowerLotId && x.FruitProfileId == identity.FruitProfileId
                     && (string.IsNullOrWhiteSpace(x.VarietyCode) || N(x.VarietyCode) == N(identity.Variety))
                     && InventoryStatusIdentity.Normalize(x.InventoryStatus, identity.ProductionType) == InventoryStatusIdentity.Normalize(identity.Status, identity.ProductionType), x.CreatedAt)
-            { OperationKey = x.InventoryOperationKey, InvariantVersion = x.InventoryInvariantVersion }).ToImmutableArray();
+            {
+                OperationKey = x.InventoryOperationKey,
+                InvariantVersion = x.InventoryInvariantVersion,
+                Packing = packing.GetValueOrDefault(x.Id),
+                ActivePacking = activePacking.Contains(x.Id),
+                PhysicalPlacementAt = placementTimes.TryGetValue(x.Id, out var placed) ? placed : null,
+                UnverifiedPlacement = unverified.Contains(x.Id)
+            }).ToImmutableArray();
             var projectionEvidence = matchingSegments.Select(x => Projection(x, identity, snapshot.WarehouseId)).ToImmutableArray();
             var movementEvidence = matchingMovements.Select(x => Movement(x, identity, snapshot.RoomId)).ToImmutableArray();
             var receiptEvidence = matchingReceipts.Select(x => OriginalReceipt(Receipt(x, identity), identity,
@@ -250,7 +280,8 @@ public sealed partial class InventoryEvidenceLoader(CropQcDbContext db) : IInven
             result.Add(new(identity, new(InventoryCustody.Room, first.WarehouseId, first.RoomId, "", $"Room {first.RoomId}"),
                 0, 0, false, true, [], projections, [], [], [], Watermark(projections, consistency, [])));
         }
-        var batch = new InventoryEvidenceBatch(result.ToImmutable(), rows.Count + segments.Count + movements.Count + receipts.Count + origins.Count + originRevisions.Count + applications.Count + profiles.Count + runParents.Count);
+        var batch = new InventoryEvidenceBatch(result.ToImmutable(), rows.Count + segments.Count + movements.Count + receipts.Count + origins.Count + originRevisions.Count + applications.Count + profiles.Count + runParents.Count + placements.Count);
+        batch = await IncludeClosedHistoryAsync(batch, rows, receiptIndex, asOf, consistency, ct);
         return includeRecordedCustody ? await IncludeRecordedCustodyAsync(batch, asOf, consistency, ct, ledger) : batch;
     }
 
@@ -310,6 +341,26 @@ public sealed partial class InventoryEvidenceLoader(CropQcDbContext db) : IInven
     private static string N(string? x) => (x ?? "").Trim().ToUpperInvariant();
     private static InventoryReadWatermark Watermark<T>(T evidence, string consistency, ImmutableArray<InventoryVersion> versions) =>
         new(Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(evidence))), consistency, versions);
+    internal static async Task<Dictionary<long, PackingSlice>> ReadPackingAsync(CropQcDbContext db, IEnumerable<long> ids, CancellationToken ct)
+    {
+        var keys = ids.Select(id => $"packing:{id}").Distinct().ToArray();
+        if (keys.Length == 0) return [];
+        var audits = await Bounded(db.AuditLogs.AsNoTracking().Where(a => a.EntityName == "CanonicalInventory"
+            && a.Action == "ActualRunPacking" && keys.Contains(a.EntityKey)), ct);
+        var result = new Dictionary<long, PackingSlice>();
+        foreach (var group in audits.GroupBy(a => a.EntityKey))
+        {
+            if (group.Count() != 1 || !long.TryParse(group.Key[8..], out var id)) continue;
+            try
+            {
+                var slice = JsonSerializer.Deserialize<PackingSlice>(group.Single().AfterValuesJson ?? "null", new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                if (slice is { Portions.IsDefaultOrEmpty: false }) result.Add(id, slice);
+            }
+            catch (JsonException) { /* No placement claim from unreadable historical evidence. */ }
+        }
+        return result;
+    }
+
     private static async Task<List<T>> Bounded<T>(IQueryable<T> query, CancellationToken ct)
     {
         var rows = await query.Take(MaximumEvidenceRowsPerTable + 1).ToListAsync(ct);

@@ -203,6 +203,7 @@ public sealed class InventoryAvailabilityResolver(IInventoryEvidenceLoader loade
             ? Math.Min(Math.Max(0, e.AuthoritativeQuantity - e.CommittedQuantity),
                 requirements.RequireKnownTreatment || requirements.RequireExactReceipt || requirements.TreatmentSignature is not null
                     ? eligibleSlices.Sum(x => x.Quantity) : Math.Max(0, e.AuthoritativeQuantity - e.CommittedQuantity)) : 0;
+        var placement = requirements.IncludePacking && e.ApplicationAllocationsLoaded ? recorded ?? InventoryEventReplay.Replay(e) : null;
         return new($"{e.Location.Custody}:{e.Location.WarehouseId}:{e.Location.RoomId}:{e.Location.CustodyRecordId}:{e.Identity.Key}",
             e.Identity, e.Location, occupied, e.AuthoritativeQuantity, e.CommittedQuantity, available, raw,
             e.IdentityVerified && e.CustodyVerified && e.AuthoritativeQuantity >= 0 ? InventoryConfidence.Proven : InventoryConfidence.Unknown,
@@ -212,7 +213,15 @@ public sealed class InventoryAvailabilityResolver(IInventoryEvidenceLoader loade
                 "Recorded ledger sequence for current occupancy; effective dates retained, never rewritten", BackdatedRows(e.Ledger)),
             blockers.DistinctBy(x => x.Code).ToImmutableArray(), e.Watermark,
             blockers.Count == 0 && !e.CustodyAllocations.IsDefault ? e.CustodyAllocations : [])
-        { UsesIndependentCohorts = useIndependent, UsesRecordedCohorts = useRecorded };
+        {
+            UsesIndependentCohorts = useIndependent,
+            UsesRecordedCohorts = useRecorded,
+            HasAccountingAllocation = e.Ledger.Any(l => l.ActivePacking),
+            ReplayDiagnostics = placement?.UnresolvedEvents ?? [],
+            Placements = placement is { QuantityConserved: true, UnresolvedEvents.IsEmpty: true }
+                ? placement.Cohorts.Select(c => new PackingPortion(c.Signature, c.Quantity, c.PlacementUnknown ? null : c.ArrivedAt,
+                    c.PlacementUnknown ? null : c.LatestArrivalAt, c.ReceiptId)).ToImmutableArray() : []
+        };
 
         void Block(InventoryBlockerCode code, string detail) => blockers.Add(new(code, detail));
     }
@@ -260,6 +269,7 @@ public sealed class InventoryAvailabilityResolver(IInventoryEvidenceLoader loade
         // Retain both clocks and disclose every effective-date inversion.
         foreach (var row in e.Ledger.OrderBy(x => x.RecordedAt ?? x.At).ThenBy(x => x.Id))
         {
+            if (e.ClosedLedgerIds.Contains(row.Id)) continue;
             if (!row.ExactIdentity || row.Kind == InventoryLedgerKinds.StartingInventoryImport) { epoch = []; return false; }
             if (balance == 0) rows.Clear();
             balance += row.Quantity;

@@ -644,6 +644,11 @@ public sealed class BinsRunController(
     [Authorize(Policy = AccessPolicyNames.ActualRunsCreate)]
     public async Task<IActionResult> CreateActualRun(ActualRunForm form, CancellationToken cancellationToken)
     {
+        if (ModelState.Any(pair => pair.Key.StartsWith("Lines[", StringComparison.OrdinalIgnoreCase) && pair.Value?.Errors.Count > 0))
+        {
+            TempData["Error"] = "Enter valid whole bins for every selected lot and treatment group. Nothing was saved.";
+            return RedirectToAction(nameof(Index), new { Section = "Actual", EditActualRunId = form.Id });
+        }
         var error = await ExecuteActualRunOperationAsync(
             () => binsRunService.CreateActualRunAsync(form, User, cancellationToken),
             "Create",
@@ -658,6 +663,11 @@ public sealed class BinsRunController(
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> UpdateActualRun(long id, ActualRunForm form, CancellationToken cancellationToken)
     {
+        if (ModelState.Any(pair => pair.Key.StartsWith("Lines[", StringComparison.OrdinalIgnoreCase) && pair.Value?.Errors.Count > 0))
+        {
+            TempData["Error"] = "Enter valid whole bins for every selected lot and treatment group. Nothing was saved.";
+            return RedirectToAction(nameof(Index), new { Section = "Actual", EditActualRunId = form.Id });
+        }
         var error = await ExecuteActualRunOperationAsync(
             () => binsRunService.UpdateActualRunAsync(id, form, User, cancellationToken),
             "Edit",

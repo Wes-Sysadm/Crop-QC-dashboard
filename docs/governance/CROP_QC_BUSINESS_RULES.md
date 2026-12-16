@@ -1,6 +1,6 @@
 # Crop QC business rules
 
-Specification version: **1.3.0**. ADR-009 records Wes's explicit owner-approved direct transfer and unverified source-assignment policy of 2026-11-05. This revision becomes effective after normal adoption on main; the development instruction authorizes no merge, deployment or production conversion. ADR-008's Admin receipt-edit policy and ADR-007's release safeguards remain unchanged. See the [direct-transfer approval and implementation record](../inventory-architecture/direct-location-transfers.md) and [release approval record](RELEASE_AUTHORIZATION.md). Changes follow [the change procedure](CHANGE_PROCEDURE.md). [Traceability](traceability.json) records implementation, executable evidence and gaps, not universal certification.
+Specification version: **1.5.0**. ADR-011 records Wes Cusick’s 2026-12-16 approval of automatic Actual Run LIFO with manual override. Effective on adoption on main. The separate 1.4.0 proposal in PR #293 remains independent. ADR-009 direct transfers, ADR-008 receipt permissions and ADR-007 release safeguards remain unchanged. See the [change procedure](CHANGE_PROCEDURE.md) and [traceability](traceability.json).
 
 This is the single normative business-rule catalog. Existing inventory phase documents remain detailed technical contracts and historical evidence, not competing business-policy owners. Their dated implementation/release status is not current production status. A more specific compatible constraint still applies; contradictions require resolution, not a silent override.
 
@@ -48,6 +48,12 @@ Only fruit present at the recorded application is treated. Treatment does not li
 ## TRT-002 — Treatment conservation
 
 Splits, merges, moves, custody changes, corrections and consumption preserve applicable application/movement lineage. No treatment leaks between unrelated branches. Balanced quantities alone do not prove treatment membership. Reversal preserves original application/source/movement evidence.
+
+### Actual Run packing allocation (ADR-011)
+
+Previously operators supplied individual treatment quantities. For a supported room, crop, grower lot, variety and production identity, accept one whole-bin total. Default to Last In, First Out (LIFO) by supported physical placement into that room. A transfer uses its destination arrival. Preserve distinct arrivals, including those of the same treatment. Applications, metadata edits, recording time and subsequent reversals never establish a new physical arrival. Keep the effective run time separate from the entry time.
+
+Show eligible, requested, proposed and remaining quantities. Allow a known manual split within proven groups only. If indistinguishable placements could change which treatment is consumed, require that split or additional evidence. A full tier can be taken without choosing among its members. Neither mode can fill a gap in quantity, identity, custody or treatment proof. Independently validate all groups, limits, total and freshness in the authoritative transaction. Commit the complete run, movements, mode, accounting portions, revision and audit together. Reverse the exact recorded allocation once before revising. Label accounting allocations separately from verified physical observations. Preserve earlier explicit selections and their evidence.
 
 ## REC-001 — Receipt correction history
 

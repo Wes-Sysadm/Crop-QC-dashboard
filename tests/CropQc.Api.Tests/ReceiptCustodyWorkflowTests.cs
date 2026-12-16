@@ -112,6 +112,9 @@ public sealed class ReceiptCustodyWorkflowTests
             ReceiptCustody = new(transferId, receiving.Id, transfer.ConcurrencyVersion, receiving.ConcurrencyVersion, [new(acknowledgment.Id, 19)], new(1, 9008))
         };
         Assert.Equal(InventoryCommandStatus.Committed, (await f.Execute(place)).Status);
+        var placed = await db.ReceiptCustodyPlacements.AsNoTracking().SingleAsync();
+        var packing = await resolver.ResolveAsync(new(1, [9008]), new() { IncludePacking = true }, DateTimeOffset.UtcNow);
+        Assert.Equal(placed.PlacedAt, Assert.Single(Assert.Single(packing.Positions).Placements).First);
         var destination = await db.TreatmentLineageSegments.Include(x => x.Applications).SingleAsync(x => x.RoomId == 9008 && x.CurrentBins > 0);
         Assert.Equal(100001, destination.ReceiptId); Assert.Equal(19, destination.CurrentBins);
         Assert.Equal("u", destination.TreatmentSignature); Assert.Empty(destination.Applications);

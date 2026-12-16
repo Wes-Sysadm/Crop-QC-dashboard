@@ -40,6 +40,7 @@ public sealed record InventoryOperationRequirements(bool RequireKnownTreatment =
 {
     // Admit only independently event-backed slices. This never declares an
     // unresolved remainder treated/untreated or grants full readiness.
+    public bool IncludePacking { get; init; }
     public bool AllowIndependentCohorts { get; init; }
 }
 
@@ -87,6 +88,9 @@ public sealed record InventoryAvailabilityResult(string PositionKey, InventoryId
     ImmutableArray<InventoryBlocker> Blockers, InventoryReadWatermark Watermark,
     ImmutableArray<InventoryCustodyAllocation> CustodyAllocations = default)
 {
+    public bool HasAccountingAllocation { get; init; }
+    public ImmutableArray<PackingPortion> Placements { get; init; } = [];
+    public ImmutableArray<string> ReplayDiagnostics { get; init; } = [];
     public bool UsesIndependentCohorts { get; init; }
     public bool UsesRecordedCohorts { get; init; }
     public ImmutableArray<InventoryCustodyAllocation> CustodyAllocations { get; init; } =
@@ -108,6 +112,10 @@ public sealed record InventoryLedgerEvidence(long Id, int Quantity, string Kind,
     long? ReceiptId, string? MovementParent, bool ExactIdentity, DateTimeOffset? RecordedAt = null)
 {
     public string? OperationKey { get; init; }
+    public DateTimeOffset? PhysicalPlacementAt { get; init; }
+    public bool UnverifiedPlacement { get; init; }
+    public bool ActivePacking { get; init; }
+    public PackingSlice? Packing { get; init; }
     public int InvariantVersion { get; init; }
 }
 public sealed record InventoryProjectionEvidence(long Id, string RawKey, int Quantity, string State,
@@ -150,6 +158,7 @@ public sealed record InventoryPositionEvidence(InventoryIdentity Identity, Inven
     bool HistoricalSnapshotUnavailable = false, ImmutableArray<InventoryEvidenceReference> IdentityCorrections = default,
     ImmutableArray<InventoryCustodyAllocation> CustodyAllocations = default)
 {
+    public ImmutableHashSet<long> ClosedLedgerIds { get; init; } = [];
     // Read-only proof carried from recorded source custody, never a fabricated
     // TreatmentLineageMovement or a physical inventory credit.
     public ImmutableArray<InventoryRecordedArrival> RecordedArrivals { get; init; } = [];

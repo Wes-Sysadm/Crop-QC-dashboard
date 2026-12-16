@@ -8,6 +8,7 @@ public sealed record InventoryRecordedCohort(int Quantity, string Signature, str
     long? ReceiptId, ImmutableArray<long> ApplicationIds, DateTimeOffset ArrivedAt,
     ImmutableArray<InventoryEvidenceReference> Evidence)
 {
+    public bool PlacementUnknown { get; init; }
     public DateTimeOffset LatestArrivalAt { get; init; } = ArrivedAt;
 }
 public sealed record InventoryEventReplayResult(bool QuantityConserved,
@@ -24,7 +25,8 @@ public static class InventoryEventReplay
     {
         var cohorts = new List<InventoryRecordedCohort>();
         var problems = new List<string>();
-        var ledger = position.Ledger.IsDefault ? [] : position.Ledger;
+        var packed = new Dictionary<long, List<InventoryRecordedCohort>>();
+        var ledger = position.Ledger.IsDefault ? [] : position.Ledger.Where(l => !position.ClosedLedgerIds.Contains(l.Id)).ToImmutableArray();
         var moves = position.Movements.IsDefault ? [] : position.Movements;
         var applications = position.Applications.IsDefault ? [] : position.Applications;
         var receipts = position.Receipts.IsDefault ? [] : position.Receipts;
@@ -74,6 +76,30 @@ public static class InventoryEventReplay
                 }
                 else if (related.Length > 0 && related.Sum(x => x.Quantity) == row.Quantity)
                 {
+                    if (row.Kind == "BinsRunReversal" && related.All(m => m.ReversesId is long id && packed.ContainsKey(id)))
+                    {
+                        foreach (var movement in related)
+                        {
+                            var restored = packed[movement.ReversesId!.Value];
+                            if (restored.Sum(c => c.Quantity) != movement.Quantity || movement.State is not ("Untreated" or "Confirmed")
+                                || restored.Any(c => InventoryEffectiveTreatment.Read(c.Signature, c.State, c.ApplicationIds,
+                                    applications.Select(a => a.ReversedAt > item.RecordedAt ? a with { ReversedAt = null } : a)).Signature != movement.Signature))
+                            {
+                                quantityConserved = false;
+                                problems.Add($"Ledger {row.Id}: restoration does not match the committed movement.");
+                                continue;
+                            }
+                            foreach (var c in restored)
+                                cohorts.Add(c with
+                                {
+                                    Signature = movement.Signature,
+                                    State = movement.State,
+                                    ApplicationIds = ApplicationIds(movement.Signature),
+                                    Evidence = c.Evidence.Add(reference)
+                                });
+                        }
+                        continue;
+                    }
                     foreach (var movement in related)
                     {
                         var ids = ApplicationIds(movement.Signature);
@@ -86,7 +112,8 @@ public static class InventoryEventReplay
                             && !ids.Contains(a.Id)).ToArray();
                         cohorts.Add(new(movement.Quantity, known && crossed.Length == 0 ? movement.Signature : "x",
                             known && crossed.Length == 0 ? movement.State : "Unknown", movement.ReceiptId,
-                            known ? ids : [], row.At, [reference, new("TreatmentLineageMovement", movement.Id.ToString())]));
+                            known ? ids : [], row.PhysicalPlacementAt ?? row.At, [reference, new("TreatmentLineageMovement", movement.Id.ToString())])
+                        { PlacementUnknown = row.UnverifiedPlacement || row.Kind is not ("TransferIn" or "InterCrewTransferReceive") || movement.ReversesId != null });
                         if (!known) problems.Add($"Movement {movement.Id}: incoming treatment membership is unresolved.");
                         if (crossed.Length > 0) problems.Add($"Ledger {row.Id}, movement {movement.Id}: effective arrival crosses already-recorded applications {string.Join(',', crossed.Select(a => a.Id))}; occupancy allocation requires resolution.");
                     }
@@ -102,7 +129,7 @@ public static class InventoryEventReplay
                         var crossed = applications.Any(a => (a.RoomId == null || a.RoomId == position.Location.RoomId)
                             && a.AppliedAt >= row.At && (a.RecordedAt ?? a.AppliedAt) < (row.RecordedAt ?? row.At)
                             && !cohort.ApplicationIds.Contains(a.Id));
-                        cohorts.Add(crossed ? cohort with { Signature = "x", State = "Unknown" } : cohort);
+                        cohorts.Add(crossed ? cohort with { Signature = "x", State = "Unknown" } : cohort with { PlacementUnknown = row.UnverifiedPlacement || row.Kind != "TransferIn" });
                         if (crossed) problems.Add($"Ledger {row.Id}: recorded arrival crosses an earlier-recorded treatment application.");
                     }
                 }
@@ -121,7 +148,45 @@ public static class InventoryEventReplay
                     problems.Add($"Ledger {row.Id}: recorded withdrawal exceeds custody at commit time.");
                     continue;
                 }
-                if (related.Length > 0 && related.Sum(x => x.Quantity) == -row.Quantity)
+                if (row.Kind == "BinsRun" && row.Packing is { } packing && !packing.Portions.IsDefaultOrEmpty
+                    && packing.Portions.All(p => p.First != null && p.Last != null && p.Quantity > 0)
+                    && packing.Portions.Sum(p => (long)p.Quantity) == -row.Quantity
+                    && related.Sum(x => (long)x.Quantity) == -row.Quantity)
+                {
+                    // Restore the saved accounting portions by immutable movement
+                    // link. Never run today's placement algorithm for a reversal.
+                    var pending = packing.Portions.ToList();
+                    foreach (var movement in related.OrderByDescending(m => m.ReceiptId.HasValue))
+                    {
+                        var needed = movement.Quantity;
+                        var removed = packed[movement.Id] = [];
+                        foreach (var part in pending.Where(p => p.Signature == movement.Signature
+                            && (movement.ReceiptId == null || p.ReceiptId == movement.ReceiptId)).ToArray())
+                        {
+                            var take = Math.Min(needed, part.Quantity);
+                            if (take == 0) break;
+                            pending.Remove(part);
+                            if (take < part.Quantity) pending.Add(part with { Quantity = part.Quantity - take });
+                            foreach (var c in cohorts.Where(c => c.Signature == part.Signature && c.ReceiptId == part.ReceiptId
+                                && c.ArrivedAt == part.First && c.LatestArrivalAt == part.Last).ToArray())
+                            {
+                                if (take == 0) break;
+                                var amount = Math.Min(take, c.Quantity);
+                                cohorts.Remove(c);
+                                if (amount < c.Quantity) cohorts.Add(c with { Quantity = c.Quantity - amount });
+                                removed.Add(c with { Quantity = amount, Evidence = c.Evidence.Add(reference) });
+                                take -= amount;
+                                needed -= amount;
+                            }
+                        }
+                        if (needed != 0)
+                        {
+                            problems.Add($"Ledger {row.Id}: saved placement allocation conflicts with movement {movement.Id}.");
+                            quantityConserved = false;
+                        }
+                    }
+                }
+                else if (related.Length > 0 && related.Sum(x => x.Quantity) == -row.Quantity)
                     foreach (var movement in related)
                         Withdraw(movement.Quantity, movement.Signature, movement.ReceiptId, reference);
                 else
@@ -164,7 +229,7 @@ public static class InventoryEventReplay
                 exactReceipts.Length == 1 ? exactReceipts[0] : null,
                 known ? selected[0].ApplicationIds : [], selected.Min(x => x.ArrivedAt),
                 selected.SelectMany(x => x.Evidence).Append(reference).Distinct().ToImmutableArray())
-            { LatestArrivalAt = selected.Max(x => x.LatestArrivalAt) });
+            { LatestArrivalAt = selected.Max(x => x.LatestArrivalAt), PlacementUnknown = selected.Any(x => x.PlacementUnknown) });
         }
 
         void Apply(InventoryApplicationEvidence application)

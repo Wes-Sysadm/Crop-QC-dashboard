@@ -9,7 +9,8 @@
     var plannerVisibility = Model.Planner.SelectedDeletionStatus;
     var plannerSort = Model.Planner.SelectedSort;
     var plannerTodayUrl = $"/BinsRun?Section=Planner&PlannedDate={Model.Planner.PacificToday:yyyy-MM-dd}&RoomId={Model.Filter.RoomId}&Facility={plannerFacility}&ProjectionVisibility={plannerVisibility}&ProjectionSort={plannerSort}";
-    var editLines = Model.ActualRunForm.Lines.ToDictionary(x => $"{x.InventoryKey}|{x.TreatmentSignature}|{x.TreatmentSegmentId}", StringComparer.OrdinalIgnoreCase);
+    var packingRows = Model.AvailableInventory.GroupBy(x => x.PackingPlan == null
+        ? $"{x.InventoryKey}|{x.TreatmentSignature}|{x.TreatmentSegmentId}" : $"{x.InventoryKey}|{x.CanonicalFingerprint}").ToArray();
 }
 
 <h1>Bins Run &amp; Transfers</h1>
@@ -1452,18 +1453,27 @@ else
                     {
                         <p class="muted wide"><strong>Sales Desk:</strong> N/A for EBS Actual Runs.</p>
                     }
+                    @if (packingRows.Any(g => g.First().PackingPlan != null))
+                    {
+                        <p class="notice wide">Enter one total per room and lot. Automatic LIFO uses the latest supported room placement first. The split is an accounting estimate. Use Manual split when you know the actual groups. Existing splits are shown when editing.</p>
+                    }
                     <div class="table-wrap wide">
                         <table class="actual-run-ledger-table">
                             <thead>
                                 <tr><th>Use</th><th>Facility</th><th>Room</th><th>Grower number / lot</th><th>Grower</th><th>Variety</th><th>Production</th><th>Treatment</th><th>Crop year</th><th>@(Model.ActualRunForm.Id is null ? "Current" : "Available after reversal")</th><th>Source / trace</th><th>Bins pulled</th><th>Projected remaining</th><th>Shortage / override</th></tr>
                             </thead>
                             <tbody>
-                            @for (var i = 0; i < Model.AvailableInventory.Count; i++)
+                            @for (var i = 0; i < packingRows.Length; i++)
                             {
-                                var option = Model.AvailableInventory[i];
-                                var isSelected = editLines.TryGetValue($"{option.InventoryKey}|{option.TreatmentSignature}|{option.TreatmentSegmentId}", out var editLine);
-                                var effectiveAvailable = option.CurrentBins + (isSelected && !Model.InventoryIncludesOwnRunRestoration ? editLine!.BinsRun : 0);
-                                <tr data-actual-run-row data-current-bins="@effectiveAvailable" class="@(option.IsRoomSealed || !option.IsAvailable ? "sealed-inventory-row" : "")">
+                                var groups = packingRows[i].ToArray();
+                                var option = groups[0];
+                                var plan = option.PackingPlan;
+                                var edits = Model.ActualRunForm.Lines.Where(l => l.InventoryKey == option.InventoryKey
+                                    && (plan != null || l.TreatmentSignature == option.TreatmentSignature && l.TreatmentSegmentId == option.TreatmentSegmentId)).ToArray();
+                                var isSelected = edits.Length > 0;
+                                var previous = edits.Sum(l => l.BinsRun);
+                                var effectiveAvailable = groups.Sum(g => g.CurrentBins) + (isSelected && !Model.InventoryIncludesOwnRunRestoration ? previous : 0);
+                                <tr data-actual-run-row data-packing="@(plan == null ? "" : System.Text.Json.JsonSerializer.Serialize(plan.Tiers.Select(t => t.Portions.Select(p => new { p.Signature, p.Quantity }))))" data-current-bins="@effectiveAvailable" class="@(option.IsRoomSealed || !option.IsAvailable ? "sealed-inventory-row" : "")">
                                     <td>
                                         <input type="checkbox" data-actual-line-toggle aria-label="Include @option.Room @option.Lot" checked="@isSelected" disabled="@(option.IsRoomSealed || !option.IsAvailable)" />
                                         <input type="hidden" name="Lines.Index" value="@i" data-actual-line-field disabled="@(!isSelected)" />
@@ -1479,7 +1489,51 @@ else
                                     <td>@option.Grower</td>
                                     <td>@option.Variety</td>
                                     <td>@(string.IsNullOrWhiteSpace(option.ProductionType) ? "Unknown" : option.ProductionType)</td>
-                                    <td>@option.TreatmentLabel@if (!option.IsAvailable) { <br /><strong class="status-warning">@option.UnavailableReason</strong> }</td>
+                                    <td>
+                                        @if (plan != null && option.IsAvailable)
+                                        {
+                                            @if (groups.Length > 1)
+                                            {
+                                                <label>Allocation
+                                                    <select name="Lines[@i].PackingMode" data-packing-mode data-actual-line-field disabled="@(!isSelected)">
+                                                        <option value="Automatic">Automatic LIFO</option>
+                                                        <option value="Manual" selected="@isSelected">Manual split</option>
+                                                    </select>
+                                                </label>
+                                            }
+                                            else
+                                            {
+                                                <input type="hidden" name="Lines[@i].PackingMode" value="Automatic" data-actual-line-field disabled="@(!isSelected)" />
+                                            }
+                                            @foreach (var group in groups)
+                                            {
+                                                var prior = edits.Where(e => e.TreatmentSignature == group.TreatmentSignature).Sum(e => e.BinsRun);
+                                                <div>
+                                                    <label>@group.TreatmentLabel
+                                                        @if (group.TreatmentSignature.StartsWith("u|a:", StringComparison.Ordinal)) { <span> · application @group.TreatmentSignature.Substring(4)</span> }
+                                                        · @group.CurrentBins available
+                                                        @if (groups.Length > 1)
+                                                        {
+                                                            <input class="compact-number" type="number" min="0" max="@group.CurrentBins" step="1"
+                                                                   name="Lines[@i].Allocation[@group.TreatmentSignature]" value="@prior"
+                                                                   data-split="@group.TreatmentSignature" disabled="@(!isSelected)" required />
+                                                        }
+                                                    </label>
+                                                    <small data-proposal="@group.TreatmentSignature"></small>
+                                                </div>
+                                            }
+                                            <span role="status" data-allocation-message></span>
+                                        }
+                                        else
+                                        {
+                                            @option.TreatmentLabel
+                                            @if (!option.IsAvailable) { <br /><strong class="status-warning">@option.UnavailableReason</strong> }
+                                        }
+                                        @if (Model.CanAdmin && option.PackingDiagnostic != null)
+                                        {
+                                            <details><summary>Review evidence</summary>@option.PackingDiagnostic</details>
+                                        }
+                                    </td>
                                     <td>@(option.CropYear?.ToString() ?? "Unknown")</td>
                                     <td>@effectiveAvailable</td>
                                     <td>
@@ -1488,7 +1542,7 @@ else
                                             <span class="muted">Grower lot @(option.GrowerLotId?.ToString() ?? "—") · Profile @(option.FruitProfileId?.ToString() ?? "—") · Adjustment @(option.InventoryAdjustmentId?.ToString() ?? "—")</span>
                                         </details>
                                     </td>
-                                    <td><input class="compact-number" type="number" min="1" name="Lines[@i].BinsRun" value="@(isSelected ? editLine!.BinsRun : "")" data-actual-line-field data-bins-pulled disabled="@(!isSelected)" /></td>
+                                    <td><input class="compact-number" type="number" min="1" name="Lines[@i].BinsRun" value="@(isSelected ? previous : "")" data-actual-line-field data-bins-pulled disabled="@(!isSelected)" /></td>
                                     <td data-projected-balance>@effectiveAvailable</td>
                                     <td data-shortage-status>None</td>
                                 </tr>
@@ -2151,15 +2205,59 @@ else
             if (shortage) {
                 const shortageBins = Math.max(0, -remaining);
                 shortage.textContent = shortageBins > 0
-                    ? `${shortageBins} bins — admin approval required`
+                    ? `${shortageBins} bins — reconciliation required`
                     : "None";
                 shortage.classList.toggle("text-danger", shortageBins > 0);
+            }
+            if (row.dataset.packing) {
+                const manual = row.querySelector("[data-packing-mode]")?.value === "Manual";
+                const fields = Array.from(row.querySelectorAll("[data-split]"));
+                const proposed = new Map();
+                let left = requested;
+                let ambiguous = false;
+                for (const tier of JSON.parse(row.dataset.packing)) {
+                    if (left <= 0) break;
+                    if (new Set(tier.map(p => p.Signature)).size > 1 && left < tier.reduce((n,p) => n + p.Quantity, 0)) {
+                        ambiguous = true;
+                        break;
+                    }
+                    for (const part of tier) {
+                        const take = Math.min(left, part.Quantity);
+                        proposed.set(part.Signature, (proposed.get(part.Signature) || 0) + take);
+                        left -= take;
+                    }
+                }
+                for (const field of fields) {
+                    field.disabled = !selected;
+                    field.readOnly = !manual;
+                    if (!manual) field.value = ambiguous ? "" : String(proposed.get(field.dataset.split) || 0);
+                }
+                for (const label of row.querySelectorAll("[data-proposal]")) {
+                    label.textContent = selected && !ambiguous ? "LIFO proposes " + (proposed.get(label.dataset.proposal) || 0) : "";
+                }
+                let problem = "";
+                if (selected && remaining < 0) problem = "Reduce the quantity or reconcile inventory before packing.";
+                else if (selected && !manual && ambiguous) problem = "Placement order is unresolved. Use a known manual split or review arrivals.";
+                else if (selected && manual && fields.reduce((n,f) => n + Number(f.value), 0) !== requested)
+                    problem = "Manual quantities must add up to " + requested + ".";
+                binsInput.required = selected;
+                binsInput.setCustomValidity(problem);
+                const message = row.querySelector("[data-allocation-message]");
+                if (message) message.textContent = problem;
             }
             row.classList.toggle("selected", selected);
         };
         document.querySelectorAll("[data-actual-run-row]").forEach((row) => {
             row.querySelector("[data-actual-line-toggle]")?.addEventListener("change", () => updateActualRunRow(row));
-            row.querySelector("[data-bins-pulled]")?.addEventListener("input", () => updateActualRunRow(row));
+            const mode = row.querySelector("[data-packing-mode]");
+            let operatorChoice = false;
+            row.querySelector("[data-bins-pulled]")?.addEventListener("input", () => {
+                if (mode && !operatorChoice) mode.value = "Automatic";
+                updateActualRunRow(row);
+            });
+            const chooseSplit = () => { operatorChoice = true; updateActualRunRow(row); };
+            mode?.addEventListener("change", chooseSplit);
+            row.querySelectorAll("[data-split]").forEach(field => field.addEventListener("input", chooseSplit));
             updateActualRunRow(row);
         });
         actualRunForm?.addEventListener("submit", (event) => {

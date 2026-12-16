@@ -25,7 +25,7 @@ public sealed partial class BinsRunService
     {
         if (snapshots.Count == 0) return snapshots;
         var batch = await new InventoryAvailabilityResolver(new InventoryEvidenceLoader(dbContext)).ResolveAsync(
-            new(null, snapshots.Select(x => x.RoomId).Distinct().ToImmutableArray()), new() { AllowIndependentCohorts = true }, BusinessTime.UtcNow, ct);
+            new(null, snapshots.Select(x => x.RoomId).Distinct().ToImmutableArray()), new() { AllowIndependentCohorts = true, IncludePacking = true }, BusinessTime.UtcNow, ct);
         var positions = batch.Positions.ToDictionary(x => (x.Location.RoomId, x.Identity.Key));
         return snapshots.Select(x => x with { CurrentBins = positions.GetValueOrDefault((x.RoomId, CanonicalIdentity(x).Key))?.AvailableQuantity ?? 0 }).ToArray();
     }
@@ -38,7 +38,7 @@ public sealed partial class BinsRunService
     {
         if (snapshots.Count == 0) return [];
         var rooms = snapshots.Select(x => x.RoomId).Distinct().ToImmutableArray();
-        var batch = await new InventoryAvailabilityResolver(new InventoryEvidenceLoader(dbContext)).ResolveAsync(new(null, rooms), new() { AllowIndependentCohorts = true }, BusinessTime.UtcNow, ct);
+        var batch = await new InventoryAvailabilityResolver(new InventoryEvidenceLoader(dbContext)).ResolveAsync(new(null, rooms), new() { AllowIndependentCohorts = true, IncludePacking = true }, BusinessTime.UtcNow, ct);
         var positions = batch.Positions.ToDictionary(x => (x.Location.RoomId, x.Identity.Key));
         var corrections = correctingRunId is long runId ? await new InventoryRunCorrectionAvailability(dbContext).ReadAsync(batch, runId, ct)
             : correctingLegacyEntryId is long entryId ? await new InventoryRunCorrectionAvailability(dbContext).ReadLegacyAsync(batch, entryId, ct) : null;
@@ -87,6 +87,7 @@ public sealed partial class BinsRunService
             var correction = corrections?.GetValueOrDefault(r.PositionKey);
             var slices = correction != null ? correction.AvailableAfterOwnReversal.ToArray()
                 : r.TreatmentSlices.Length > 0 ? CanonicalTreatmentSelections.MovementSlices(r) : [new InventoryTreatmentSlice("", "Unknown", 0, InventoryConfidence.Unknown, [], [], [])];
+            var plan = PackingPlan.Build(slices, correction?.Placements ?? r.Placements);
             foreach (var slice in slices)
                 options.Add(new(s.InventoryKey, s.ReceiptId, s.InventoryAdjustmentId, s.WarehouseId, s.RoomId,
                     $"{s.Grower} - {s.Variety} - {s.Lot} - {slice.Quantity} bins available", s.Grower, s.Lot, s.Variety,
@@ -94,10 +95,16 @@ public sealed partial class BinsRunService
                     distribution == null ? "No grade data" : FormatGradeSummary(distribution.GradePercentages), s.ReceiptDate,
                     s.FruitProfileId, s.FruitType, s.CanonicalOrchardBlockId, s.CropYear, s.ProductionType, s.Facility, s.Room,
                     s.GrowerLotId, s.ReceiptReference ?? "Room inventory", slice.Signature,
-                    slice.State switch { "Untreated" => "Untreated", "Confirmed" => "Confirmed treatment", _ => "Needs Review" },
+                    (slice.State switch
+                    {
+                        "Untreated" => "Untreated",
+                        "Confirmed" => "Confirmed treatment",
+                        _ => "Needs Review"
+                    }) + (r.HasAccountingAllocation ? " · accounting balance" : ""),
                     s.GrowerNumber ?? "", sealedRooms.Contains(s.RoomId),
                     null, null, r.IsOperable && correction?.Blocker == null && slice.Confidence == InventoryConfidence.Proven,
-                    correction?.Blocker ?? CanonicalInventoryMessages.Blocker(r), r.Watermark.Fingerprint));
+                    correction?.Blocker ?? CanonicalInventoryMessages.Blocker(r), r.Watermark.Fingerprint, plan,
+                    r.ReplayDiagnostics.IsEmpty ? null : string.Join(" ", r.ReplayDiagnostics.Take(4))));
         }
         return options;
     }
@@ -129,10 +136,11 @@ public sealed partial class BinsRunService
         }
         if (parsed.Select(x => x.Warehouse).Distinct().Count() != 1) return "All room-lot rows in one Actual Run must belong to the same facility.";
         var batch = await new InventoryAvailabilityResolver(new InventoryEvidenceLoader(dbContext)).ResolveAsync(
-            new(parsed[0].Warehouse, parsed.Select(x => x.Room).Distinct().ToImmutableArray()), new() { AllowIndependentCohorts = true }, BusinessTime.UtcNow, ct);
-        var choices = form.Id is long correctingId
-            ? (await new InventoryRunCorrectionAvailability(dbContext).ReadAsync(batch, correctingId, ct)).Values.Select(x => x.Current).ToArray()
-            : batch.Positions.ToArray();
+            new(parsed[0].Warehouse, parsed.Select(x => x.Room).Distinct().ToImmutableArray()), new() { AllowIndependentCohorts = true, IncludePacking = true }, BusinessTime.UtcNow, ct);
+        var corrections = form.Id is long correctingId
+            ? await new InventoryRunCorrectionAvailability(dbContext).ReadAsync(batch, correctingId, ct) : null;
+        var choices = corrections?.Values.Select(x => x.Current).ToArray() ?? batch.Positions.ToArray();
+        var planned = new HashSet<string>();
         var lines = ImmutableArray.CreateBuilder<InventoryCommandLine>();
         foreach (var item in parsed)
         {
@@ -141,7 +149,29 @@ public sealed partial class BinsRunService
             if (matches.Length != 1) return "Inventory identity changed; reload and try again.";
             var r = matches[0];
             if (!r.IsOperable) return CanonicalInventoryMessages.Blocker(r);
-            lines.Add(new(new(r.Identity, r.Location, item.Line.CanonicalFingerprint, []), item.Line.BinsRun, item.Line.TreatmentSignature));
+            var submitted = item.Line;
+            var source = new InventoryCommandSource(r.Identity, r.Location, submitted.CanonicalFingerprint, []);
+            if (r.Watermark.Fingerprint != submitted.CanonicalFingerprint) return $"Lot {r.Identity.Lot} changed. Reload and review the allocation.";
+            if (submitted.PackingMode == null && !string.IsNullOrWhiteSpace(submitted.TreatmentSignature))
+            {
+                // Existing explicit treatment forms and clients remain compatible.
+                if (planned.Contains(r.PositionKey)) return PackingPlan.Mismatch;
+                lines.Add(new(source, submitted.BinsRun, submitted.TreatmentSignature));
+                continue;
+            }
+            if (!planned.Add(r.PositionKey) || lines.Any(l => l.Source.Identity.Key == r.Identity.Key && l.Source.Location.RoomId == item.Room)
+                || submitted.PackingMode is not (null or "Automatic" or "Manual")) return PackingPlan.Mismatch;
+            var correction = corrections?.GetValueOrDefault(r.PositionKey);
+            if (correction?.Blocker != null) return correction.Blocker;
+            var plan = PackingPlan.Build(correction?.AvailableAfterOwnReversal ?? r.TreatmentSlices, correction?.Placements ?? r.Placements);
+            var manual = submitted.PackingMode == "Manual";
+            if (manual && submitted.Allocation == null) return PackingPlan.Mismatch;
+            var error = plan.Allocate(submitted.BinsRun, manual ? submitted.Allocation : null, out var portions);
+            if (error != null) return $"Lot {r.Identity.Lot} · {error}";
+            if (!manual && submitted.Allocation is { } preview && (preview.Any(g => g.Value != portions.Where(p => p.Signature == g.Key).Sum(p => p.Quantity))
+                || preview.Sum(g => (long)g.Value) != submitted.BinsRun)) return "The proposed split changed. Reload and review before saving.";
+            foreach (var group in portions.GroupBy(p => p.Signature))
+                lines.Add(new(source, group.Sum(p => p.Quantity), group.Key, Packing: new(manual, submitted.BinsRun, [.. group])));
         }
         var admin = await userAccessService.HasAccessAsync(user, ApplicationAreas.ActualRuns, PageAccessLevel.Admin, ct)
             || await userAccessService.HasAccessAsync(user, ApplicationAreas.BinsRun, PageAccessLevel.Admin, ct);
