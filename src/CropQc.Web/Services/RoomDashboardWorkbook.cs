@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Xml.Linq;
 using CropQc.Shared.Time;
 using CropQc.Web.Models;
 using DocumentFormat.OpenXml;
@@ -8,20 +7,15 @@ using DocumentFormat.OpenXml.Spreadsheet;
 
 namespace CropQc.Web.Services;
 
-// Stateless presentation of the dashboard's calculated snapshot; no database or QC arithmetic here.
+// Presents the read-only snapshot; all evidence aggregation is independent of worksheet filtering.
 public static class RoomDashboardWorkbook
 {
     public const string ContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-    private const uint TextStyle = 0, HeaderStyle = 1, TitleStyle = 2, IntegerStyle = 3, DecimalStyle = 4, PercentStyle = 5, DateStyle = 6;
     private static readonly IBusinessTimeService Time = new PacificBusinessTimeService(new SystemClock());
-    private sealed record Value(object? Data, uint Style = TextStyle);
-    private sealed record Chart(string Title, int FirstRow, IReadOnlyList<RoomQualitySizePoint> Points);
-    private static Value N(object? value) => new(value, IntegerStyle);
-    private static Value D(decimal? value) => new(value, DecimalStyle);
-    private static Value P(decimal? percent) => new(percent / 100m, PercentStyle);
-    private static Value T(DateTimeOffset? date) => new(date is null ? null : Time.ToPacific(date.Value).DateTime, DateStyle);
+    private sealed record Value(object? Data, bool Numeric = false, bool Decimal = false);
     private static Value S(string? value) => new(value);
-    private static string Organic(bool? organic) => organic switch { true => "Organic", false => "Conventional", _ => "Unknown" };
+    private static Value N(int? value) => new(value, true);
+    private static Value D(decimal? value) => new(value, true, true);
 
     public static string FileName(RoomDashboardExportSnapshot snapshot)
     {
@@ -34,124 +28,132 @@ public static class RoomDashboardWorkbook
 
     public static byte[] Build(RoomDashboardExportSnapshot snapshot)
     {
+        var has60 = snapshot.Lots.Any(x => x.Pressure.Change60 is not null);
+        var has90 = snapshot.Lots.Any(x => x.Pressure.Change90 is not null);
+        var sizes = RoomQualityProfileMath.DisplaySizes(snapshot.Lots.SelectMany(x => x.Lot.QualityProfile.Sizes)
+            .Where(x => x.MeasuredFruitCount > 0).Select(x => x.Size)).Order().ToList();
+        var headers = new List<string> { "Facility", "Room", "Grower", "Lot", "Variety", "Organic /\nConventional", "Current Bins", "Receiving Pressure (lb)", "Current Pressure (lb)", "30-Day Change (lb)" };
+        if (has60) headers.Add("60-Day Change (lb)");
+        if (has90) headers.Add("90-Day Change (lb)");
+        headers.AddRange(["Since Receiving (lb)", "Receiving Starch", "Total Fruit Sized"]);
+        var sizedColumn = headers.Count;
+        headers.AddRange(sizes.Select(x => x.ToString(CultureInfo.InvariantCulture)));
+        headers.AddRange(["Total Fruit Inspected", "Defects"]);
         using var stream = new MemoryStream();
         using (var document = SpreadsheetDocument.Create(stream, SpreadsheetDocumentType.Workbook, true))
         {
-            var workbook = document.AddWorkbookPart();
-            workbook.Workbook = new Workbook(new Sheets());
-            workbook.AddNewPart<WorkbookStylesPart>().Stylesheet = Styles();
-            var summaryHeaders = new[] { "Facility", "Location group", "Room code", "Room name", "Status", "Seal status", "Seal effective (Pacific)", "Sealed by", "Current bins", "Capacity bins", "Full %", "Current grower lots", "Variety composition (full room)", "Organic bins", "Conventional bins", "Unknown organic bins", "Organic %", "QC represented bins", "QC missing bins", "QC coverage %", "Receiving starch", "Starch represented bins", "Starch missing bins", "Valid receiving starch readings", "Receiving pressure (lb)", "Receiving pressure represented bins", "Receiving pressure missing bins", "Latest pressure (lb)", "Latest pressure date (Pacific)", "Latest pressure represented bins", "Latest pressure missing bins", "30-day pressure change (lb)", "Pressure change represented bins", "Pressure change missing bins", "Latest pressure SD (lb)", "Pressure SD represented bins", "Pressure readings", "Last sample (Pacific)", "Latest QC source", "Attention reason", "Quality flags", "Weakest lot", "Weakest lot reason", "Size represented bins", "Size missing bins", "Valid size measurements", "Size samples", "Entered fruit readings", "Room ID" };
-            AddSheet(workbook, "Room Summary", snapshot, summaryHeaders, snapshot.Rooms.Select(r => new[] {
-                S(r.Facility), S(r.LocationGroup), S(r.RoomCode), S(r.RoomName), S(r.Status), S(r.IsSealed ? "Sealed" : r.IsSealScheduled ? "Scheduled" : "Unsealed"), T(r.SealedAt), S(r.SealedBy),
-                N(r.CurrentBinsCount), N(r.RoomCapacityBins > 0 ? r.RoomCapacityBins : null), P(r.PercentFull), N(r.CurrentLotsCount),
-                S(string.Join("; ", r.VarietyColorSegments.Select(v => $"{v.VarietyName} / {v.IdentityLabel}: {v.CurrentBins:N0} bins"))),
-                N(r.OrganicBins), N(r.ConventionalBins), N(r.UnknownOrganicStatusBins), P(r.OrganicPercent), N(r.QcRepresentedBins), N(r.QcMissingBins), P(r.QcCoveragePercent),
-                D(r.QualityProfile.ReceivingStarch), N(r.QualityProfile.StarchRepresentedBins), N(r.QualityProfile.StarchMissingBins), N(r.QualityProfile.StarchReadingCount),
-                D(r.AveragePressureLbs), N(r.ReceivingPressureRepresentedBins), N(r.ReceivingPressureMissingBins), D(r.LatestPressureLbs), T(r.LatestPressureDate), N(r.LatestPressureRepresentedBins), N(r.LatestPressureMissingBins),
-                D(r.MonthOverMonthPressureChangeLbs), N(r.PressureChangeRepresentedBins), N(r.PressureChangeMissingBins), D(r.PressureStdDevLbs), N(r.PressureStandardDeviationRepresentedBins), N(r.PressureReadingCount),
-                T(r.LastSampleDate), S(r.LatestQcSource), S(r.RankingReason), S(string.Join("; ", r.ReviewFlags)), S(r.WeakestLotLabel), S(r.WeakestLotReason),
-                N(r.QualityProfile.SizeRepresentedBins), N(r.QualityProfile.SizeMissingBins), N(r.QualityProfile.ValidSizeFruitCount), N(r.QualityProfile.SizeSampleCount), N(r.QualityProfile.EnteredFruitCount), N(r.RoomId)
-            }));
-            var lotHeaders = new[] { "Facility", "Location group", "Room code", "Grower", "Grower number", "Lot", "Canonical variety", "Production type", "Organic identity", "Current bins", "First received (Pacific)", "Latest QC (Pacific)", "Receiving pressure (lb)", "Receiving starch", "Size represented bins", "Size missing bins", "Valid size measurements", "Size samples", "Entered fruit readings", "Starch represented bins", "Starch missing bins", "Valid receiving starch readings", "Missing-data indicators", "Existing pressure (lb)", "Pressure SD (lb)", "Pressure change (lb)", "Defect indicators", "Grade indicators", "Review flags", "Inventory status", "QC source", "Crop year", "Grower lot ID", "Fruit profile ID", "Room ID", "Inventory identity" };
-            AddSheet(workbook, "Grower-Lot Details", snapshot, lotHeaders, snapshot.Lots.Select(item =>
+            var book = document.AddWorkbookPart();
+            book.Workbook = new Workbook(new Sheets());
+            book.AddNewPart<WorkbookStylesPart>().Stylesheet = Styles();
+            var part = book.AddNewPart<WorksheetPart>();
+            var sheet = new Worksheet(new SheetProperties(new PageSetupProperties { FitToPage = true }));
+            sheet.Append(new SheetViews(new SheetView(new Pane { HorizontalSplit = 4, VerticalSplit = 8, TopLeftCell = "E9", ActivePane = PaneValues.BottomRight, State = PaneStateValues.Frozen }) { WorkbookViewId = 0, ShowGridLines = false, ZoomScale = 85 }));
+            var columns = new Columns();
+            for (var i = 1; i <= headers.Count; i++)
             {
-                var l = item.Lot; var q = l.QualityProfile;
-                return new[] { S(l.Facility), S(l.LocationGroup), S(l.RoomCode), S(l.GrowerName), S(l.GrowerNumber), S(l.LotCode), S(l.CanonicalVarietyName), S(l.ProductionType), S(Organic(l.IsOrganic)), N(l.CurrentBins),
-                    T(l.FirstReceivedAt), T(l.LastSampleDate), D(item.ReceivingPressureLbs), D(q.ReceivingStarch), N(q.SizeRepresentedBins), N(q.SizeMissingBins), N(q.ValidSizeFruitCount), N(q.SizeSampleCount), N(q.EnteredFruitCount),
-                    N(q.StarchRepresentedBins), N(q.StarchMissingBins), N(q.StarchReadingCount), S(Missing(q)), D(l.AveragePressureLbs), D(l.PressureStdDevLbs), D(l.MonthOverMonthPressureChangeLbs),
-                    S(l.DefectSummary), S(l.GradeSummary), S(string.Join("; ", l.ReviewFlags)), S(l.InventoryStatus), S(l.LatestQcSource), N(l.CropYear), N(l.GrowerLotId), N(l.FruitProfileId), N(l.RoomId), S(l.InventoryKey) };
-            }));
-
-            var sizeRows = new List<Value[]>();
-            var starchRows = new List<Value[]>();
-            var charts = new List<Chart>();
-            var lotCharts = 0;
-            foreach (var r in snapshot.Rooms)
-            {
-                Profile("Room aggregate", r.Facility, r.RoomCode, "", "", "", "Full room", r.QualityProfile, r.RoomId.ToString(CultureInfo.InvariantCulture), true);
-                foreach (var item in snapshot.Lots.Where(x => x.Lot.RoomId == r.RoomId))
-                {
-                    var l = item.Lot;
-                    Profile("Grower lot", l.Facility, l.RoomCode, l.GrowerName, l.GrowerNumber, l.LotCode,
-                        $"{l.CanonicalVarietyName} / {l.ProductionType} / {Organic(l.IsOrganic)}", l.QualityProfile,
-                        $"{l.CropYear}|{l.GrowerLotId}|{l.FruitProfileId}|{l.InventoryKey}", false);
-                }
+                var width = i switch { 1 => 9, 2 => 12, 3 => 25, 4 => 13, 5 => 20, 6 => 17, 7 => 11, _ => 12 };
+                if (i > sizedColumn && i <= sizedColumn + sizes.Count) width = 6;
+                if (i == headers.Count) width = 48;
+                columns.Append(new Column { Min = (uint)i, Max = (uint)i, Width = width, CustomWidth = true });
             }
-            var sizeSheet = AddSheet(workbook, "Size Distributions", snapshot,
-                ["Level", "Facility", "Room", "Grower", "Grower number", "Lot", "Variety / production / organic", "Box-count class", "Represented fruit %", "Measured fruit evidence", "Current bins", "Size represented bins", "Size missing bins", "Valid size measurements", "Size samples", "Entered fruit readings", "Canonical identity"], sizeRows);
-            AddSheet(workbook, "Receiving Starch", snapshot,
-                ["Level", "Facility", "Room", "Grower", "Grower number", "Lot", "Variety / production / organic", "Receiving starch", "Current bins", "Starch represented bins", "Starch missing bins", "Valid receiving readings", "Canonical identity"], starchRows);
-            if (charts.Count > 0) AddCharts(sizeSheet, charts);
-            workbook.Workbook.Save();
-
-            void Profile(string level, string facility, string room, string grower, string number, string lot, string identity,
-                RoomQualityProfileViewModel q, string key, bool aggregate)
+            sheet.Append(columns);
+            var data = new SheetData(); sheet.Append(data);
+            var merges = new MergeCells();
+            var lastColumn = ColumnName(headers.Count);
+            void Note(string text, uint style = 12, double height = 22)
             {
-                var firstRow = sizeRows.Count + 7;
-                foreach (var point in q.Sizes)
-                    sizeRows.Add([S(level), S(facility), S(room), S(grower), S(number), S(lot), S(identity), N(point.Size), P(point.Percentage), N(point.MeasuredFruitCount), N(q.CurrentBins), N(q.SizeRepresentedBins), N(q.SizeMissingBins), N(q.ValidSizeFruitCount), N(q.SizeSampleCount), N(q.EnteredFruitCount), S(key)]);
-                if (q.Sizes.Count == 0)
-                    sizeRows.Add([S(level), S(facility), S(room), S(grower), S(number), S(lot), S(identity), S("No sample data"), D(null), N(0), N(q.CurrentBins), N(q.SizeRepresentedBins), N(q.SizeMissingBins), N(q.ValidSizeFruitCount), N(q.SizeSampleCount), N(q.EnteredFruitCount), S(key)]);
-                starchRows.Add([S(level), S(facility), S(room), S(grower), S(number), S(lot), S(identity), D(q.ReceivingStarch), N(q.CurrentBins), N(q.StarchRepresentedBins), N(q.StarchMissingBins), N(q.StarchReadingCount), S(key)]);
-                // Keep large room workbooks readable: full tables for every lot, charts for six sampled lots.
-                if (snapshot.Scope == RoomExportScope.Room && q.Sizes.Count > 0 && (aggregate || lotCharts < 6))
+                AddRow([S(text)], 0, height, style);
+                var row = data.ChildElements.Count;
+                merges.Append(new MergeCell { Reference = $"A{row}:{lastColumn}{row}" });
+            }
+            Note("Rooms QC summary", 11, 32);
+            var scope = snapshot.Scope switch { RoomExportScope.All => "All rooms", RoomExportScope.Filtered => "Filtered rooms", _ => "Individual room" };
+            Note($"{scope} | {string.Join(", ", snapshot.Rooms.Select(x => x.Facility).Distinct())} | As of {Time.ToPacific(snapshot.AsOfUtc):MM/dd/yyyy HH:mm} Pacific | {snapshot.Rooms.Count:N0} room(s)");
+            Note(snapshot.Scope == RoomExportScope.Filtered
+                ? $"Applied filters: facility {snapshot.Filter.Facility}; location {snapshot.Filter.EbsLocation}; variety {(string.IsNullOrEmpty(snapshot.Filter.Variety) ? "All" : snapshot.Filter.Variety)}; status {snapshot.Filter.RoomStatus}. Mixed rooms retain all their lots."
+                : snapshot.Scope == RoomExportScope.All ? "All active rooms, including empty rooms." : "Selected room, independent of page filters.");
+            Note("Blank measurements = unavailable. 0 = measured zero. Blank Defects = completed inspections with no defects. No QC = no applicable inspection.");
+            Note("QC follows lot identity, not exact sample-to-bin ancestry. Shared observations repeat across rooms; do not add room evidence totals together.");
+            Note("Room totals cover the full exported room; Excel filters do not recalculate them. Sorting is locked to keep room groups together.");
+            var groupLabels = Enumerable.Repeat(S(""), headers.Count).ToArray();
+            groupLabels[0] = S("INVENTORY"); groupLabels[7] = S("PRESSURE & STARCH");
+            groupLabels[sizedColumn - 1] = S(sizes.Count < 3 ? "SIZING" : "SIZING — MEASURED FRUIT COUNTS"); groupLabels[^2] = S("DEFECT INSPECTIONS");
+            AddRow(groupLabels, 0, 24, 10);
+            foreach (var (start, end) in new[] { (1, 7), (8, sizedColumn - 1), (sizedColumn, sizedColumn + sizes.Count), (headers.Count - 1, headers.Count) })
+                if (end > start) merges.Append(new MergeCell { Reference = $"{ColumnName(start)}7:{ColumnName(end)}7" });
+            AddRow(headers.Select(S).ToArray(), 0, 64, 9);
+            var stripe = 0;
+            foreach (var room in snapshot.Rooms)
+            {
+                var lots = snapshot.Lots.Where(x => x.Lot.RoomId == room.RoomId).ToList();
+                foreach (var item in lots)
                 {
-                    charts.Add(new(aggregate ? $"{facility} / {room} — represented fruit" : $"{number} / {lot} — {identity}", firstRow, q.Sizes));
-                    if (!aggregate) lotCharts++;
+                    var lot = item.Lot;
+                    var organic = lot.IsOrganic switch { true => "Organic", false => "Conventional", _ => "Unknown" };
+                    var values = new List<Value> { S(room.Facility), S(room.RoomCode), S(lot.GrowerName), S(lot.LotCode), S(lot.CanonicalVarietyName), S(organic), N(lot.CurrentBins) };
+                    AppendMetrics(values, item.Pressure, lot.QualityProfile, item.Inspections);
+                    AddRow(values, stripe++ % 2, RowHeight(values));
                 }
+                var quality = RoomQualityProfileMath.Combine(lots.Select(x => (x.EvidenceIdentity, x.Lot.CurrentBins, (RoomQualityProfileViewModel?)x.Lot.QualityProfile)));
+                var total = new List<Value> { S(room.Facility), S(room.RoomCode), S(lots.Count == 0 ? "EMPTY ROOM" : "ROOM TOTAL"), S(""), S(""), S(""), N(room.CurrentBinsCount ?? 0) };
+                AppendMetrics(total, RoomExportMath.WeightedPressure(lots), quality, lots.SelectMany(x => x.Inspections));
+                AddRow(total, 2, RowHeight(total));
+            }
+            var lastDataRow = data.ChildElements.Count;
+            if (snapshot.Rooms.Count == 0) Note("No rooms match the applied filters.");
+            Note("Room quality uses current-bin weighting separately for each available measurement. Counts are raw observations, never multiplied by bins.");
+            Note("Pressure: latest Receiving/Door/Lot measurement; 30-day trend uses 21–45 days. 60/90-day trends require at least 60/90 days, within 90/135 days.");
+            Note("Receiving pressure uses the latest receiving sample; starch pools valid receiving readings only. Incomplete inspections are labeled; unknown denominators are not estimated.");
+            Note("Print: Tabloid 11 × 17, landscape, one page wide. For Letter: Page Layout > Size > Letter; retain Width 1 page and Height Automatic.");
+            // Locked cells prevent Excel sorting static subtotal blocks into unrelated lots. AutoFilter,
+            // selection, row/column sizing remain available. No password; users can unprotect a copy.
+            sheet.Append(new SheetProtection { Sheet = true, Sort = true, AutoFilter = false, SelectLockedCells = false, FormatColumns = false, FormatRows = false });
+            sheet.Append(new AutoFilter { Reference = $"A8:{lastColumn}{Math.Max(8, lastDataRow)}" });
+            sheet.Append(merges);
+            sheet.Append(new PageMargins { Left = .25, Right = .25, Top = .4, Bottom = .4, Header = .15, Footer = .15 });
+            sheet.Append(new PageSetup { PaperSize = 3, Orientation = OrientationValues.Landscape, FitToWidth = 1, FitToHeight = 0 });
+            sheet.Append(new HeaderFooter(new OddFooter { Text = "&LRooms QC summary&CPage &P of &N&R&D" }));
+            part.Worksheet = sheet;
+            book.Workbook.Sheets!.Append(new Sheet { Name = "Room QC Summary", SheetId = 1, Id = book.GetIdOfPart(part) });
+            book.Workbook.Append(new DefinedNames(
+                new DefinedName { Name = "_xlnm.Print_Titles", LocalSheetId = 0, Text = "'Room QC Summary'!$7:$8" },
+                new DefinedName { Name = "_xlnm.Print_Area", LocalSheetId = 0, Text = $"'Room QC Summary'!$A$1:${lastColumn}${data.ChildElements.Count}" }));
+            book.Workbook.Save();
+
+            void AppendMetrics(List<Value> values, RoomExportPressure p, RoomQualityProfileViewModel q, IEnumerable<RoomExportInspection> inspections)
+            {
+                values.AddRange([D(p.Receiving), D(p.Current), D(p.Change30)]);
+                if (has60) values.Add(D(p.Change60));
+                if (has90) values.Add(D(p.Change90));
+                values.AddRange([D(p.SinceReceiving), D(q.ReceivingStarch), N(q.ValidSizeFruitCount > 0 ? q.ValidSizeFruitCount : null)]);
+                values.AddRange(sizes.Select(size => N(q.ValidSizeFruitCount > 0 ? q.Sizes.FirstOrDefault(x => x.Size == size)?.MeasuredFruitCount ?? 0 : null)));
+                var inspection = RoomExportMath.InspectionSummary(inspections);
+                values.Add(N(inspection.Inspected)); values.Add(S(inspection.Text));
+            }
+            void AddRow(IEnumerable<Value> values, int band, double height, uint? fixedStyle = null)
+            {
+                var rowIndex = (uint)data.ChildElements.Count + 1;
+                var row = new Row { RowIndex = rowIndex, Height = height, CustomHeight = true };
+                var col = 0;
+                foreach (var value in values)
+                {
+                    var cell = new Cell { CellReference = $"{ColumnName(++col)}{rowIndex}", StyleIndex = fixedStyle ?? (uint)(band * 3 + (value.Decimal ? 2 : value.Numeric ? 1 : 0)) };
+                    if (value.Data is not null)
+                    {
+                        if (value.Numeric) { cell.DataType = CellValues.Number; cell.CellValue = new(Convert.ToString(value.Data, CultureInfo.InvariantCulture)!); }
+                        else { cell.DataType = CellValues.InlineString; cell.InlineString = new InlineString(new Text(Clean(value.Data.ToString()!)) { Space = SpaceProcessingModeValues.Preserve }); }
+                    }
+                    row.Append(cell);
+                }
+                data.Append(row);
             }
         }
         return stream.ToArray();
     }
 
-    private static string Missing(RoomQualityProfileViewModel q) =>
-        q.SizeMissingBins == 0 && q.StarchMissingBins == 0 ? "None" :
-        string.Join("; ", new[] { q.SizeMissingBins > 0 ? "Missing size data" : null, q.StarchMissingBins > 0 ? "Missing receiving starch" : null }.Where(x => x is not null));
-
-    private static WorksheetPart AddSheet(WorkbookPart book, string name, RoomDashboardExportSnapshot snapshot, string[] headers, IEnumerable<Value[]> rows)
-    {
-        var part = book.AddNewPart<WorksheetPart>();
-        var sheet = new Worksheet();
-        sheet.Append(new SheetViews(new SheetView(new Pane { HorizontalSplit = 3, VerticalSplit = 6, TopLeftCell = "D7", ActivePane = PaneValues.BottomRight, State = PaneStateValues.Frozen }) { WorkbookViewId = 0, ShowGridLines = false }));
-        var columns = new Columns();
-        for (uint i = 1; i <= headers.Length; i++) columns.Append(new Column { Min = i, Max = i, Width = headers[i - 1].Contains("identity", StringComparison.OrdinalIgnoreCase) || headers[i - 1].Contains("composition") ? 42 : 23, CustomWidth = true });
-        sheet.Append(columns);
-        var data = new SheetData();
-        sheet.Append(data);
-        AddRow([new($"Crop QC | {name}", TitleStyle)], 28);
-        AddRow([S($"As of {Time.FormatPacific(snapshot.AsOfUtc, "yyyy-MM-dd HH:mm:ss")} | UTC {snapshot.AsOfUtc:yyyy-MM-dd HH:mm:ss} | Dates below are Pacific time")], 22);
-        AddRow([S($"Scope: {snapshot.Scope} | Facility: {snapshot.Filter.Facility}; EBS location: {snapshot.Filter.EbsLocation}; variety: {(snapshot.Filter.Variety.Length == 0 ? "All" : snapshot.Filter.Variety)}; room status: {snapshot.Filter.RoomStatus}")], 30);
-        AddRow([S("QC follows lot identity as statistical attribution, not exact sample-to-bin ancestry. Percentages describe represented fruit; evidence counts are measurements, not fruit in storage. Missing measurements: No data. Single-room charts: aggregate and first six sampled lots; all profiles are tabulated.")], 44);
-        AddRow([S(snapshot.Rooms.Count == 0 ? "No rooms match the applied filters." : $"{snapshot.Rooms.Count:N0} room(s) | {snapshot.Lots.Count:N0} current lot row(s) | Reporting snapshot; no inventory changes")], 22);
-        AddRow(headers.Select(x => new Value(x, HeaderStyle)).ToArray(), 46);
-        foreach (var row in rows) AddRow(row, 34);
-        sheet.Append(new AutoFilter { Reference = $"A6:{ColumnName(headers.Length)}{Math.Max(6, data.ChildElements.Count)}" });
-        var merges = new MergeCells();
-        for (var i = 1; i <= 5; i++) merges.Append(new MergeCell { Reference = $"A{i}:{ColumnName(Math.Min(12, headers.Length))}{i}" });
-        sheet.Append(merges);
-        sheet.Append(new PageMargins { Left = .25, Right = .25, Top = .5, Bottom = .5, Header = .2, Footer = .2 });
-        part.Worksheet = sheet;
-        var sheets = book.Workbook.GetFirstChild<Sheets>()!;
-        sheets.Append(new Sheet { Name = name, SheetId = (uint)sheets.ChildElements.Count + 1, Id = book.GetIdOfPart(part) });
-        return part;
-
-        void AddRow(Value[] values, double height)
-        {
-            var rowIndex = (uint)data.ChildElements.Count + 1;
-            var row = new Row { RowIndex = rowIndex, Height = height, CustomHeight = true };
-            for (var i = 0; i < values.Length; i++)
-            {
-                var v = values[i];
-                var cell = new Cell { CellReference = $"{ColumnName(i + 1)}{rowIndex}", StyleIndex = v.Style };
-                if (v.Data is DateTime date) { cell.DataType = CellValues.Number; cell.CellValue = new(date.ToOADate().ToString("R", CultureInfo.InvariantCulture)); }
-                else if (v.Data is int or long or decimal or double) { cell.DataType = CellValues.Number; cell.CellValue = new(Convert.ToString(v.Data, CultureInfo.InvariantCulture)!); }
-                else { cell.DataType = CellValues.InlineString; cell.InlineString = new InlineString(new Text(Clean(v.Data?.ToString() ?? "No data")) { Space = SpaceProcessingModeValues.Preserve }); }
-                row.Append(cell);
-            }
-            data.Append(row);
-        }
-    }
-
+    private static double RowHeight(IReadOnlyList<Value> values) => Math.Min(409, Math.Max(24, Math.Max(
+        Math.Ceiling((values[2].Data?.ToString()?.Length ?? 0) / 23d),
+        Math.Ceiling((values[^1].Data?.ToString()?.Length ?? 0) / 43d)) * 16 + 8));
     private static string Clean(string value) => new(value.Where(c => !char.IsControl(c) || c is '\n' or '\r' or '\t').Take(32767).ToArray());
     private static string ColumnName(int n)
     {
@@ -159,58 +161,48 @@ public static class RoomDashboardWorkbook
         while (n > 0) { n--; result = (char)('A' + n % 26) + result; n /= 26; }
         return result;
     }
-
     private static Stylesheet Styles()
     {
-        var formats = new NumberingFormats(new NumberingFormat { NumberFormatId = 164, FormatCode = "yyyy-mm-dd hh:mm" });
-        var fonts = new Fonts(new Font(new FontSize { Val = 11 }, new FontName { Val = "Aptos" }),
-            new Font(new Bold(), new FontSize { Val = 11 }, new Color { Rgb = "FFFFFFFF" }, new FontName { Val = "Aptos" }),
-            new Font(new Bold(), new FontSize { Val = 20 }, new Color { Rgb = "FF173650" }, new FontName { Val = "Aptos" }));
-        var fills = new Fills(new Fill(new PatternFill { PatternType = PatternValues.None }), new Fill(new PatternFill { PatternType = PatternValues.Gray125 }),
-            new Fill(new PatternFill(new ForegroundColor { Rgb = "FF173650" }, new BackgroundColor { Indexed = 64 }) { PatternType = PatternValues.Solid }));
-        var borders = new Borders(new Border());
-        CellFormat Format(uint font, uint fill, uint number) => new(new Alignment { Vertical = VerticalAlignmentValues.Center, WrapText = true }) { FontId = font, FillId = fill, BorderId = 0, NumberFormatId = number, ApplyAlignment = true, ApplyNumberFormat = true };
-        return new Stylesheet(formats, fonts, fills, borders, new CellStyleFormats(new CellFormat()),
-            new CellFormats(Format(0, 0, 0), Format(1, 2, 0), Format(2, 0, 0), Format(0, 0, 3), Format(0, 0, 4), Format(0, 0, 10), Format(0, 0, 164)),
-            new CellStyles(new CellStyle { Name = "Normal", FormatId = 0, BuiltinId = 0 }));
+        var formats = new NumberingFormats(new NumberingFormat { NumberFormatId = 164, FormatCode = "0.00;[Red]-0.00;0.00" });
+        Font Font(bool bold, int size) => new(bold ? new Bold() : new Bold { Val = false }, new FontSize { Val = size }, new Color { Rgb = "FF263746" }, new FontName { Val = "Aptos" });
+        var fonts = new Fonts(Font(false, 11), Font(true, 11), Font(false, 20), Font(false, 10));
+        Fill Fill(string color) => new(new PatternFill(new ForegroundColor { Rgb = color }, new BackgroundColor { Indexed = 64 }) { PatternType = PatternValues.Solid });
+        var fills = new Fills(new Fill(new PatternFill { PatternType = PatternValues.None }), new Fill(new PatternFill { PatternType = PatternValues.Gray125 }), Fill("FFF5F7F8"), Fill("FFDDE7EE"), Fill("FFEBEFF2"));
+        var borders = new Borders(new Border(), new Border(new LeftBorder(), new RightBorder(), new TopBorder(new Color { Rgb = "FFA8BDCC" }) { Style = BorderStyleValues.Thin }, new BottomBorder(), new DiagonalBorder()));
+        CellFormat Format(uint font, uint fill, uint number, uint border = 0, bool center = false) => new(new Alignment { Vertical = VerticalAlignmentValues.Center, WrapText = true, Horizontal = center ? HorizontalAlignmentValues.Center : number > 0 ? HorizontalAlignmentValues.Right : HorizontalAlignmentValues.Left })
+        { FontId = font, FillId = fill, BorderId = border, NumberFormatId = number, ApplyAlignment = true, ApplyNumberFormat = true, ApplyFill = true, ApplyBorder = true };
+        var cells = new CellFormats();
+        for (uint band = 0; band < 3; band++)
+            foreach (uint number in new uint[] { 0, 3, 164 }) cells.Append(Format(band == 2 ? 1u : 0u, band == 0 ? 0u : band + 1, number, band == 2 ? 1u : 0u));
+        cells.Append(Format(1, 4, 0, center: true), Format(1, 4, 0), Format(2, 0, 0), Format(3, 0, 0));
+        return new Stylesheet(formats, fonts, fills, borders, new CellStyleFormats(new CellFormat()), cells, new CellStyles(new CellStyle { Name = "Normal", FormatId = 0, BuiltinId = 0 }));
+    }
+}
+
+public static class RoomExportMath
+{
+    public static RoomExportPressure WeightedPressure(IReadOnlyList<RoomExportLot> lots)
+    {
+        decimal? Mean(Func<RoomExportPressure, decimal?> select)
+        {
+            var applicable = lots.Where(x => x.Lot.CurrentBins > 0 && select(x.Pressure) is not null).ToList();
+            return applicable.Count == 0 ? null : applicable.Sum(x => x.Lot.CurrentBins * select(x.Pressure)!.Value) / applicable.Sum(x => x.Lot.CurrentBins);
+        }
+        return new(Mean(x => x.Receiving), Mean(x => x.Current), Mean(x => x.Change30), Mean(x => x.Change60), Mean(x => x.Change90), Mean(x => x.SinceReceiving));
     }
 
-    private static void AddCharts(WorksheetPart sheet, IReadOnlyList<Chart> charts)
+    public static (int? Inspected, string Text) InspectionSummary(IEnumerable<RoomExportInspection> sources)
     {
-        XNamespace c = "http://schemas.openxmlformats.org/drawingml/2006/chart", a = "http://schemas.openxmlformats.org/drawingml/2006/main",
-            xdr = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing", r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-        var drawing = sheet.AddNewPart<DrawingsPart>();
-        var anchors = new XElement(xdr + "wsDr");
-        for (var i = 0; i < charts.Count; i++)
-        {
-            var chart = charts[i];
-            var part = drawing.AddNewPart<ChartPart>();
-            XElement Val(string tag, object value) => new(c + tag, new XAttribute("val", value));
-            XElement Reference(string column, bool percentages)
-            {
-                var cache = new XElement(c + "numCache", new XElement(c + "formatCode", percentages ? "0.00%" : "0"), Val("ptCount", chart.Points.Count));
-                for (var j = 0; j < chart.Points.Count; j++) cache.Add(new XElement(c + "pt", new XAttribute("idx", j),
-                    new XElement(c + "v", (percentages ? chart.Points[j].Percentage / 100m : chart.Points[j].Size).ToString(CultureInfo.InvariantCulture))));
-                return new XElement(c + "numRef", new XElement(c + "f", $"'Size Distributions'!${column}${chart.FirstRow}:${column}${chart.FirstRow + chart.Points.Count - 1}"), cache);
-            }
-            var chartXml = new XElement(c + "chartSpace", new XAttribute(XNamespace.Xmlns + "c", c), new XAttribute(XNamespace.Xmlns + "a", a), Val("lang", "en-US"),
-                new XElement(c + "chart",
-                    new XElement(c + "title", new XElement(c + "tx", new XElement(c + "rich", new XElement(a + "bodyPr"), new XElement(a + "lstStyle"), new XElement(a + "p", new XElement(a + "r", new XElement(a + "t", Clean(chart.Title)))))), new XElement(c + "layout"), Val("overlay", 0)),
-                    new XElement(c + "plotArea", new XElement(c + "layout"),
-                        new XElement(c + "barChart", Val("barDir", "col"), Val("grouping", "clustered"),
-                            new XElement(c + "ser", Val("idx", 0), Val("order", 0), new XElement(c + "tx", new XElement(c + "v", "Represented fruit %")),
-                                new XElement(c + "cat", Reference("H", false)), new XElement(c + "val", Reference("I", true))), Val("axId", 1), Val("axId", 2)),
-                        new XElement(c + "catAx", Val("axId", 1), new XElement(c + "scaling", Val("orientation", "minMax")), Val("axPos", "b"), Val("tickLblPos", "nextTo"), Val("crossAx", 2), Val("crosses", "autoZero"), Val("auto", 1), Val("lblAlgn", "ctr"), Val("lblOffset", 100)),
-                        new XElement(c + "valAx", Val("axId", 2), new XElement(c + "scaling", Val("orientation", "minMax"), Val("max", 1), Val("min", 0)), Val("axPos", "l"),
-                            new XElement(c + "numFmt", new XAttribute("formatCode", "0%"), new XAttribute("sourceLinked", 0)), Val("tickLblPos", "nextTo"), Val("crossAx", 1), Val("crosses", "autoZero"), Val("crossBetween", "between"))), Val("plotVisOnly", 1)));
-            using (var output = part.GetStream()) chartXml.Save(output);
-            XElement Marker(string name, int col, int row) => new(xdr + name, new XElement(xdr + "col", col), new XElement(xdr + "colOff", 0), new XElement(xdr + "row", row), new XElement(xdr + "rowOff", 0));
-            anchors.Add(new XElement(xdr + "twoCellAnchor", Marker("from", 18, 6 + i * 18), Marker("to", 27, 23 + i * 18),
-                new XElement(xdr + "graphicFrame", new XAttribute("macro", ""), new XElement(xdr + "nvGraphicFramePr", new XElement(xdr + "cNvPr", new XAttribute("id", i + 1), new XAttribute("name", $"Size chart {i + 1}")), new XElement(xdr + "cNvGraphicFramePr")),
-                    new XElement(xdr + "xfrm", new XElement(a + "off", new XAttribute("x", 0), new XAttribute("y", 0)), new XElement(a + "ext", new XAttribute("cx", 0), new XAttribute("cy", 0))),
-                    new XElement(a + "graphic", new XElement(a + "graphicData", new XAttribute("uri", c.NamespaceName), new XElement(c + "chart", new XAttribute(r + "id", drawing.GetIdOfPart(part)))))), new XElement(xdr + "clientData")));
-        }
-        using (var output = drawing.GetStream()) anchors.Save(output);
-        sheet.Worksheet.Append(new Drawing { Id = sheet.GetIdOfPart(drawing) });
+        var samples = sources.DistinctBy(x => x.SampleId).ToList();
+        var inspected = samples.Sum(x => x.Inspected);
+        var missingDenominator = samples.Any(x => x.MissingDefectDenominator);
+        var incomplete = samples.Any(x => x.Incomplete);
+        var defects = samples.SelectMany(x => x.Defects).GroupBy(x => x.ClassificationId)
+            .Select(g => new { g.First().Name, Count = g.Sum(x => x.Count) }).Where(x => x.Count > 0).OrderBy(x => x.Name).ToList();
+        var text = string.Join(", ", defects.Select(x => missingDenominator ? $"{x.Name} {x.Count}" : $"{x.Name} {x.Count}/{inspected}"));
+        if (missingDenominator) text += " (inspection incomplete; denominator unavailable)";
+        else if (inspected == 0) text = incomplete ? "No QC (inspection incomplete)" : "No QC";
+        else if (incomplete) text += (text.Length > 0 ? "; " : "") + "Inspection incomplete";
+        return (inspected > 0 ? inspected : null, text);
     }
 }
