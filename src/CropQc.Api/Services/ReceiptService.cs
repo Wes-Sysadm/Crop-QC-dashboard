@@ -120,6 +120,8 @@ public sealed class ReceiptService(CropQcDbContext dbContext, IAuditService audi
             return (null, "Receipt not found.");
         }
 
+        if (receipt.ReceiptType is "Lot sample" or "Door sample")
+            return (null, "Use Edit Receipt to correct a non-inventory sample.");
         if (receipt.IsTransferReceipt) return (null, "Use the Truck Receipt reconciliation workflow to edit this receipt.");
 
         if (dbContext.CanonicalInventoryEnabled)

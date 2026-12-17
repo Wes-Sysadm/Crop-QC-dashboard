@@ -161,10 +161,14 @@ public sealed record InventoryPositionEvidence(InventoryIdentity Identity, Inven
     bool HistoricalSnapshotUnavailable = false, ImmutableArray<InventoryEvidenceReference> IdentityCorrections = default,
     ImmutableArray<InventoryCustodyAllocation> CustodyAllocations = default)
 {
+    // Preserve the complete ledger for origin checks and fingerprints. Only
+    // certified zero-net closures and validated compensation pairs leave replay.
+    public bool ExcludedFromReplay(long id) => ClosedLedgerIds.Contains(id) || CompensatedLedgerIds.Contains(id);
     public ImmutableHashSet<long> ClosedLedgerIds { get; init; } = [];
     // Read-only proof carried from recorded source custody, never a fabricated
     // TreatmentLineageMovement or a physical inventory credit.
     public ImmutableArray<InventoryRecordedArrival> RecordedArrivals { get; init; } = [];
+    public ImmutableArray<long> CompensatedLedgerIds { get; init; } = [];
     public bool ApplicationAllocationsLoaded { get; init; }
     public ImmutableArray<InventoryEvidenceReference> IdentityCorrections { get; init; } =
         IdentityCorrections.IsDefault ? [] : IdentityCorrections;

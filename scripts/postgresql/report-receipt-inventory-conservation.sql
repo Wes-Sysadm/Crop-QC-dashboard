@@ -243,6 +243,103 @@ WITH parameters AS (SELECT 2026::integer AS crop_year), receiving AS (
  SELECT l."Id" FROM "RoomInventoryAdjustments" l WHERE l."AdjustmentType"='ReceiptPlacementReversal' AND (SELECT count(*) FROM compensation_candidates r WHERE r."InventoryAdjustmentId"=l."Id")<>1
 ), orphan_compensation_moves AS (
  SELECT m."Id" FROM "TreatmentLineageMovements" m WHERE m."MovementType"='ReceiptPlacementReversal' AND (SELECT count(*) FROM compensation_candidates r WHERE r."MovementId"=m."Id")<>1
+), room_reconciliation_links AS (
+ SELECT q."Id" AS parent_id,leg.id AS ledger_id,NULL::bigint AS movement_id,q."Evidence" AS evidence,
+ COALESCE(o."AdjustmentType"='ReceiptAdminOverride' AND o."ChangeAmount"<0
+ AND prior."IsComplete" AND prior."ActionType"='QuantityCorrection' AND prior."ReceiptId"=o."ReceiptId"
+ AND prior."InventoryDelta"=o."ChangeAmount" AND prior."NewReceiptBinCount"-prior."OldReceiptBinCount"=o."ChangeAmount"
+ AND a."ChangeAmount"=o."ChangeAmount" AND c."ChangeAmount"=-o."ChangeAmount"
+ AND c."RoomId"=o."RoomId" AND a."RoomId"<>o."RoomId" AND c."WarehouseId"=o."WarehouseId" AND a."WarehouseId"=o."WarehouseId"
+ AND a."ReceiptId"=o."ReceiptId" AND c."ReceiptId"=o."ReceiptId" AND o."CreatedAt"<a."CreatedAt"
+ AND a."ReceiptInventoryOverrideId"=q."Id" AND c."ReceiptInventoryOverrideId"=q."Id"
+ AND a."CropYear" IS NOT DISTINCT FROM o."CropYear" AND c."CropYear" IS NOT DISTINCT FROM o."CropYear"
+ AND a."GrowerLotId" IS NOT DISTINCT FROM o."GrowerLotId" AND c."GrowerLotId" IS NOT DISTINCT FROM o."GrowerLotId"
+ AND a."FruitProfileId" IS NOT DISTINCT FROM o."FruitProfileId" AND c."FruitProfileId" IS NOT DISTINCT FROM o."FruitProfileId"
+ AND a."LotNumber"=o."LotNumber" AND c."LotNumber"=o."LotNumber",false) AS valid
+ FROM "ReceiptRoomQuantityReconciliations" q
+ LEFT JOIN "RoomInventoryAdjustments" o ON o."Id"=q."OriginalAdjustmentId"
+ LEFT JOIN "ReceiptInventoryOverrides" prior ON prior."Id"=o."ReceiptInventoryOverrideId"
+ LEFT JOIN "RoomInventoryAdjustments" c ON c."Id"=q."CompensationAdjustmentId"
+ LEFT JOIN "RoomInventoryAdjustments" a ON a."Id"=q."AppliedAdjustmentId"
+ CROSS JOIN LATERAL (VALUES(q."CompensationAdjustmentId"),(q."AppliedAdjustmentId")) leg(id)
+ UNION ALL
+ SELECT h."OverrideId",h."InventoryAdjustmentId",h."MovementId",h."Evidence",
+ COALESCE(l."AdjustmentType"='ReceiptFacilityHold' AND l."ChangeAmount"<0 AND l."ReceiptInventoryOverrideId"=h."OverrideId"
+ AND m."MovementType"=l."AdjustmentType" AND m."ReceiptId"=l."ReceiptId" AND m."BinCount"=-l."ChangeAmount"
+ AND m."SourceRoomId"=l."RoomId" AND m."DestinationRoomId" IS NULL AND m."DestinationSegmentId" IS NULL
+ AND m."IdentityKey"=s."IdentityKey" AND s."ReceiptId"=l."ReceiptId" AND s."RoomId"=l."RoomId" AND s."WarehouseId"=l."WarehouseId"
+ AND -l."ChangeAmount">=COALESCE((SELECT sum(p."ChangeAmount") FROM "ReceiptFacilityPlacements" x
+ JOIN "RoomInventoryAdjustments" p ON p."Id"=x."InventoryAdjustmentId" WHERE x."CustodyId"=h."Id"),0),false)
+ FROM "ReceiptFacilityCustodies" h
+ LEFT JOIN "RoomInventoryAdjustments" l ON l."Id"=h."InventoryAdjustmentId"
+ LEFT JOIN "TreatmentLineageMovements" m ON m."Id"=h."MovementId"
+ LEFT JOIN "TreatmentLineageSegments" s ON s."Id"=m."SourceSegmentId"
+ UNION ALL
+ SELECT p."OverrideId",p."InventoryAdjustmentId",p."MovementId",p."Evidence",
+ COALESCE(l."AdjustmentType"='ReceiptFacilityPlacement' AND l."ChangeAmount">0 AND l."ReceiptInventoryOverrideId"=p."OverrideId"
+ AND l."ReceiptId"=d."ReceiptId" AND l."WarehouseId"=d."WarehouseId" AND l."CreatedAt">d."CreatedAt"
+ AND m."MovementType"=l."AdjustmentType" AND m."ReceiptId"=l."ReceiptId" AND m."BinCount"=l."ChangeAmount"
+ AND m."SourceRoomId" IS NULL AND m."SourceSegmentId"=departure."SourceSegmentId"
+ AND m."DestinationRoomId"=l."RoomId" AND m."IdentityKey"=s."IdentityKey"
+ AND s."ReceiptId"=l."ReceiptId" AND s."RoomId"=l."RoomId" AND s."WarehouseId"=l."WarehouseId",false)
+ FROM "ReceiptFacilityPlacements" p
+ LEFT JOIN "ReceiptFacilityCustodies" h ON h."Id"=p."CustodyId"
+ LEFT JOIN "RoomInventoryAdjustments" d ON d."Id"=h."InventoryAdjustmentId"
+ LEFT JOIN "TreatmentLineageMovements" departure ON departure."Id"=h."MovementId"
+ LEFT JOIN "RoomInventoryAdjustments" l ON l."Id"=p."InventoryAdjustmentId"
+ LEFT JOIN "TreatmentLineageMovements" m ON m."Id"=p."MovementId"
+ LEFT JOIN "TreatmentLineageSegments" s ON s."Id"=m."DestinationSegmentId"
+), room_reconciliation_checks AS (
+ SELECT p."Id",COALESCE(p."IsComplete" AND p."InventoryDelta"=0 AND p."OldReceiptBinCount"=p."NewReceiptBinCount"
+ AND p."CurrentInventoryBefore"=p."CurrentInventoryAfter" AND btrim(p."Reason")<>'' AND p."ExpectedAdjustmentCount">0
+ AND (SELECT count(*) FROM room_reconciliation_links x WHERE x.parent_id=p."Id")=p."ExpectedAdjustmentCount"
+ AND (SELECT count(*) FROM "RoomInventoryAdjustments" l WHERE l."ReceiptInventoryOverrideId"=p."Id")=p."ExpectedAdjustmentCount"
+ AND NOT EXISTS (SELECT 1 FROM room_reconciliation_links x WHERE x.parent_id=p."Id"
+ AND (NOT x.valid OR btrim(x.evidence)='' OR length(x.evidence)>2000 OR x.evidence IS DISTINCT FROM intent.value#>>'{roomReconciliation,evidence}'))
+ AND c."ActorId"=p."AdministratorUserId" AND c."CommittedAt"=p."CreatedAt"
+ AND c."IntentHash"=upper(encode(sha256(convert_to(c."IntentJson",'UTF8')),'hex'))
+ AND intent.value->>'kind'='43' AND intent.value->>'operationKey'=p."OperationKey" AND intent.value->>'actorId'=p."AdministratorUserId"::text
+ AND intent.value->>'reason'=p."Reason" AND intent.value->'lines'='[]'::jsonb
+ AND intent.value#>>'{roomReconciliation,receiptId}'=p."ReceiptId"::text
+ AND intent.value#>>'{roomReconciliation,mode}'=CASE p."ActionType" WHEN 'RoomQuantityReconciliation' THEN 'QuantityPosting' WHEN 'ReceiptFacilityHold' THEN 'Hold' ELSE 'Place' END
+ AND result.value->>'status'='0' AND result.value->>'operationKey'=p."OperationKey"
+ AND ARRAY(SELECT value::text FROM jsonb_array_elements(jsonb_path_query_array(result.value,'$.effects[*].ledgerIds[*]')) ORDER BY 1)
+ =ARRAY(SELECT l."Id"::text FROM "RoomInventoryAdjustments" l WHERE l."ReceiptInventoryOverrideId"=p."Id" ORDER BY 1)
+ AND ARRAY(SELECT value::text FROM jsonb_array_elements(jsonb_path_query_array(result.value,'$.effects[*].movementIds[*]')) ORDER BY 1)
+ =ARRAY(SELECT m."Id"::text FROM "TreatmentLineageMovements" m WHERE starts_with(m."OperationKey",p."OperationKey"||':') ORDER BY 1)
+ AND (p."ActionType"<>'RoomQuantityReconciliation' OR (SELECT sum(m."BinCount") FROM "TreatmentLineageMovements" m
+ WHERE starts_with(m."OperationKey",p."OperationKey"||':'))=(SELECT -a."ChangeAmount" FROM "ReceiptRoomQuantityReconciliations" q
+ JOIN "RoomInventoryAdjustments" a ON a."Id"=q."AppliedAdjustmentId" WHERE q."Id"=p."Id"))
+ AND (SELECT count(*) FROM "AuditLogs" a WHERE a."EntityName"='CanonicalInventory' AND a."EntityKey"=p."Id"::text
+ AND a."Action"=CASE p."ActionType" WHEN 'RoomQuantityReconciliation' THEN 'CanonicalReceiptRoomReconciled' ELSE 'CanonicalReceiptFacilityCustody' END
+ AND a."UserId"=p."AdministratorUserId" AND a."CreatedAt"=p."CreatedAt"
+ AND (CASE WHEN a."BeforeValuesJson" IS JSON THEN a."BeforeValuesJson"::jsonb ELSE 'null'::jsonb END)#>>'{}'=p."BeforeReceiptSnapshotJson"
+ AND (CASE WHEN a."AfterValuesJson" IS JSON OBJECT THEN a."AfterValuesJson"::jsonb ELSE '{}'::jsonb END)->>'afterReceiptSnapshotJson'=p."AfterReceiptSnapshotJson")=1
+ AND NOT EXISTS (SELECT 1 FROM "RoomInventoryAdjustments" l WHERE l."ReceiptInventoryOverrideId"=p."Id" AND NOT COALESCE(
+ l."AdjustmentType"=p."ActionType" AND l."ReceiptId"=p."ReceiptId" AND l."InventoryInvariantVersion"=3
+ AND l."CreatedAt"=p."CreatedAt" AND l."AdjustmentAt"=p."CreatedAt" AND l."CreatedByUserId"=p."AdministratorUserId"
+ AND l."Source"='CanonicalInventory/v1' AND l."Reason"=p."Reason" AND l."NewBinCount"=l."OldBinCount"+l."ChangeAmount"
+ AND EXISTS (SELECT 1 FROM room_reconciliation_links x WHERE x.parent_id=p."Id" AND x.ledger_id=l."Id"),false))
+ AND (SELECT sum(l."ChangeAmount") FROM "RoomInventoryAdjustments" l WHERE l."ReceiptInventoryOverrideId"=p."Id")=
+ CASE p."ActionType" WHEN 'RoomQuantityReconciliation' THEN 0 ELSE
+ (SELECT sum(m."BinCount") FROM "TreatmentLineageMovements" m WHERE starts_with(m."OperationKey",p."OperationKey"||':')) * CASE p."ActionType" WHEN 'ReceiptFacilityHold' THEN -1 ELSE 1 END END
+ AND NOT EXISTS (SELECT 1 FROM "TreatmentLineageMovements" m WHERE starts_with(m."OperationKey",p."OperationKey"||':') AND NOT COALESCE(
+ m."MovementType"=p."ActionType" AND m."ReceiptId"=p."ReceiptId" AND m."BinCount">0 AND m."CreatedAt"=p."CreatedAt"
+ AND m."OccurredAt"=p."CreatedAt" AND m."CreatedByUserId"=p."AdministratorUserId" AND m."ReversesTreatmentLineageMovementId" IS NULL,false)),false) AS valid
+ FROM "ReceiptInventoryOverrides" p LEFT JOIN "InventoryCommands" c ON c."OperationKey"=p."OperationKey"
+ CROSS JOIN LATERAL (SELECT CASE WHEN c."IntentJson" IS JSON OBJECT THEN c."IntentJson"::jsonb ELSE '{}'::jsonb END AS value) intent
+ CROSS JOIN LATERAL (SELECT CASE WHEN c."ResultJson" IS JSON OBJECT THEN c."ResultJson"::jsonb ELSE '{}'::jsonb END AS value) result
+ WHERE p."ActionType" IN ('RoomQuantityReconciliation','ReceiptFacilityHold','ReceiptFacilityPlacement')
+), orphan_room_reconciliation_rows AS (
+ SELECT l."Id" FROM "RoomInventoryAdjustments" l WHERE l."AdjustmentType" IN ('RoomQuantityReconciliation','ReceiptFacilityHold','ReceiptFacilityPlacement')
+ AND (SELECT count(*) FROM room_reconciliation_links x WHERE x.ledger_id=l."Id")<>1
+), facility_held AS (
+ SELECT COALESCE(sum(-l."ChangeAmount"::bigint),0)-COALESCE((SELECT sum(c."ChangeAmount"::bigint)
+ FROM "ReceiptFacilityPlacements" p JOIN "RoomInventoryAdjustments" c ON c."Id"=p."InventoryAdjustmentId"),0) AS bins
+ FROM "ReceiptFacilityCustodies" h JOIN "RoomInventoryAdjustments" l ON l."Id"=h."InventoryAdjustmentId"
+), orphan_room_reconciliation_moves AS (
+ SELECT m."Id" FROM "TreatmentLineageMovements" m WHERE m."MovementType" IN ('RoomQuantityReconciliation','ReceiptFacilityHold','ReceiptFacilityPlacement')
+ AND NOT EXISTS (SELECT 1 FROM "ReceiptInventoryOverrides" p WHERE p."ActionType"=m."MovementType" AND starts_with(m."OperationKey",p."OperationKey"||':'))
 )
 
 SELECT jsonb_build_object(
@@ -255,12 +352,17 @@ SELECT jsonb_build_object(
  'global',(SELECT jsonb_build_object('current_room_bins',SUM(current_room_bins),'accounted',SUM(accounted),'difference',SUM(difference)) FROM inventory),
  'categories',(SELECT jsonb_agg(x) FROM (SELECT w."Code" AS facility,c."AdjustmentType",c.bins,c.rows FROM categories c JOIN "Warehouses" w ON w."Id"=c."WarehouseId" ORDER BY 1,2) x),
  'unclassified_types',(SELECT COALESCE(jsonb_agg(DISTINCT "AdjustmentType"),'[]'::jsonb) FROM effective WHERE "AdjustmentType" NOT IN
- ('ReceiptAdd','ReceiptEdit','ReceiptAdminOverride','StartingInventoryImport','BinsRun','BinsRunReversal','Depletion','DepletionReversal','DroppedBins','DroppedBinsReversal','ProcessorShipment','ProcessorShipmentReversal','OutsideWarehouseTransfer','OutsideWarehouseTransferReversal','InterCrewTransferDispatch','InterCrewTransferReceive','InterCrewTransferReversalDestination','InterCrewTransferReversalSource','TransferIn','TransferOut','InventoryIdentityCorrection','CorrectOriginalRoomOut','CorrectOriginalRoomIn','ReceiptPlacementReversal')),
+ ('ReceiptAdd','ReceiptEdit','ReceiptAdminOverride','StartingInventoryImport','BinsRun','BinsRunReversal','Depletion','DepletionReversal','DroppedBins','DroppedBinsReversal','ProcessorShipment','ProcessorShipmentReversal','OutsideWarehouseTransfer','OutsideWarehouseTransferReversal','InterCrewTransferDispatch','InterCrewTransferReceive','InterCrewTransferReversalDestination','InterCrewTransferReversalSource','TransferIn','TransferOut','InventoryIdentityCorrection','CorrectOriginalRoomOut','CorrectOriginalRoomIn','ReceiptPlacementReversal','RoomQuantityReconciliation','ReceiptFacilityHold','ReceiptFacilityPlacement')),
+ 'room_reconciliations_ready',NOT EXISTS (SELECT 1 FROM room_reconciliation_checks WHERE NOT valid) AND NOT EXISTS (SELECT 1 FROM orphan_room_reconciliation_rows) AND NOT EXISTS (SELECT 1 FROM orphan_room_reconciliation_moves),
+ 'invalid_room_reconciliation_ids',(SELECT COALESCE(jsonb_agg("Id"),'[]'::jsonb) FROM room_reconciliation_checks WHERE NOT valid),
+ 'orphan_room_reconciliation_adjustment_ids',(SELECT COALESCE(jsonb_agg("Id"),'[]'::jsonb) FROM orphan_room_reconciliation_rows),
+ 'orphan_room_reconciliation_movement_ids',(SELECT COALESCE(jsonb_agg("Id"),'[]'::jsonb) FROM orphan_room_reconciliation_moves),
+ 'facility_room_unresolved_bins',(SELECT bins FROM facility_held),
  'invalid_receipt_compensation_ids',(SELECT COALESCE(jsonb_agg("Id" ORDER BY "Id"),'[]'::jsonb) FROM compensation_checks WHERE NOT valid),
  'orphan_receipt_compensation_adjustment_ids',(SELECT COALESCE(jsonb_agg("Id" ORDER BY "Id"),'[]'::jsonb) FROM orphan_compensation_rows),
  'orphan_receipt_compensation_movement_ids',(SELECT COALESCE(jsonb_agg("Id" ORDER BY "Id"),'[]'::jsonb) FROM orphan_compensation_moves),
  'receipt_compensations_ready',NOT EXISTS (SELECT 1 FROM compensation_checks WHERE NOT valid) AND NOT EXISTS (SELECT 1 FROM orphan_compensation_rows) AND NOT EXISTS (SELECT 1 FROM orphan_compensation_moves),
- 'receipt_held_bins',(SELECT COALESCE(sum(net-placed),0) FROM custody_totals),
+ 'receipt_held_bins',(SELECT COALESCE(sum(net-placed),0) FROM custody_totals)+(SELECT bins FROM facility_held),
  'invalid_location_correction_ids',(SELECT COALESCE(jsonb_agg(correction_id ORDER BY correction_id),'[]'::jsonb) FROM invalid_location_corrections),
  'orphan_location_adjustment_ids',(SELECT COALESCE(jsonb_agg("Id" ORDER BY "Id"),'[]'::jsonb) FROM orphan_location_rows),
  'location_corrections_ready',NOT EXISTS (SELECT 1 FROM invalid_location_corrections) AND NOT EXISTS (SELECT 1 FROM orphan_location_rows),

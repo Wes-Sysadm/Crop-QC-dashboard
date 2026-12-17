@@ -318,7 +318,7 @@ public sealed class QcSummaryEmailComposer(
         AddInfoRow(html, "Received", ReportTime.FormatPacific(sample.Receipt.ReceivedAt));
         AddInfoRow(html, "Grower", sample.Receipt.GrowerName);
         AddInfoRow(html, "Grower number", sample.Receipt.GrowerNumber ?? "");
-        AddInfoRow(html, "Bins received", sample.Receipt.BinCount.ToString());
+        AddInfoRow(html, SampleReceiptCorrection.IsSample(sample.Receipt.ReceiptType) ? "Represented bins" : "Bins received", sample.Receipt.BinCount.ToString());
         AddInfoRow(html, "Variety", sample.Receipt.FruitProfile.VarietyCode);
         AddInfoRow(html, "Sample date/time", ReportTime.FormatPacific(sample.SampleTakenAt));
         AddInfoRow(html, "Inspector", inspector);
@@ -463,7 +463,8 @@ public sealed class QcSummaryEmailComposer(
         text.AppendLine($"Receipt type / received: {sample.Receipt.ReceiptType} / {ReportTime.FormatPacific(sample.Receipt.ReceivedAt)}");
         text.AppendLine($"Grower: {sample.Receipt.GrowerName}");
         text.AppendLine($"Grower number: {sample.Receipt.GrowerNumber}");
-        text.AppendLine($"Bins received: {sample.Receipt.BinCount}");
+        var countLabel = SampleReceiptCorrection.IsSample(sample.Receipt.ReceiptType) ? "Represented bins" : "Bins received";
+        text.AppendLine($"{countLabel}: {sample.Receipt.BinCount}");
         text.AppendLine($"Variety: {sample.Receipt.FruitProfile.VarietyCode}");
         text.AppendLine($"Sample date/time: {ReportTime.FormatPacific(sample.SampleTakenAt)}");
         text.AppendLine($"Inspector: {inspector}");

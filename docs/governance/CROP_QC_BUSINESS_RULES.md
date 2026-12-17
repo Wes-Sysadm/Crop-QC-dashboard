@@ -1,6 +1,6 @@
 # Crop QC business rules
 
-Specification version: **1.6.0**. ADR-012 records Wes Cusick’s 2026-12-16 approval of automatic Actual Run LIFO with manual override. Effective on adoption on main. PR #293 proposes 1.4.0 / decision 010 and PR #295 proposes 1.5.0 / decision 011. Confirm adoption order and reconcile identifiers before integration. ADR-009 direct transfers, ADR-008 receipt permissions and ADR-007 release safeguards remain unchanged. See the [change procedure](CHANGE_PROCEDURE.md) and [traceability](traceability.json).
+Specification version: **1.6.0**. ADR-012 records Wes Cusick’s December 16, 2026 approval of effective-time Actual Run LIFO, manual override and preservation of committed allocations and methods. ADR-011 records the owner-approved non-inventory sample exception of 2026-12-16. ADR-010 records the approved sealed-room accounting exception for already-held inventory. See the [historical reconciliation record](../inventory-architecture/historical-receipt-room-reconciliation.md). ADR-009 records Wes's explicit owner-approved direct transfer and unverified source-assignment policy of 2026-11-05. The Actual Run change takes effect on adoption on main. Preparation alone authorizes no release or inventory repair. ADR-008 continues outside the limited ADR-011 exception. ADR-007 release safeguards remain unchanged. See the [direct-transfer approval and implementation record](../inventory-architecture/direct-location-transfers.md) and [release approval record](RELEASE_AUTHORIZATION.md). Changes follow [the change procedure](CHANGE_PROCEDURE.md). [Traceability](traceability.json) records implementation, executable evidence and gaps, not universal certification.
 
 This is the single normative business-rule catalog. Existing inventory phase documents remain detailed technical contracts and historical evidence, not competing business-policy owners. Their dated implementation/release status is not current production status. A more specific compatible constraint still applies; contradictions require resolution, not a silent override.
 
@@ -61,7 +61,9 @@ On an unrelated edit retain the exact allocation and its established method. Rec
 
 ## REC-001 — Receipt correction history
 
-Corrections, voids and reversals preserve original evidence, actors and timestamps through authorized audited operations. Quantity changes use the established correction mechanism, not ordinary metadata edits; no metadata-only correction while current relevant custody remains without proof. Corrections must not attach historical treatment to new bins. Existing receipt edits (metadata, quantity, identity and location) require the established Receipts Admin permission, regardless of receipt age, and an operator-entered reason. Create-only and Edit-only permission is insufficient. The existing Edit page offers one Save action dispatched to established audited commands; unsupported combinations fail before any write. Creation, QC sampling, receiving treatment and dedicated custody acknowledgements keep their existing permissions. A date correction must preserve opening-balance eligibility and point-in-time treatment evidence. This permission policy supersedes the earlier receiver quantity-correction exception; see ADR-008.
+Corrections, voids and reversals preserve original evidence, actors and timestamps through authorized audited operations. Quantity changes use the established correction mechanism, not ordinary metadata edits; no metadata-only correction while current relevant custody remains without proof. Corrections must not attach historical treatment to new bins. Except for the following ADR-011 sample correction, existing receipt edits (metadata, quantity, identity and location) require the established Receipts Admin permission, regardless of receipt age, and an operator-entered reason. Create-only and Edit-only permission is insufficient. The existing Edit page offers one Save action dispatched to established audited commands; unsupported combinations fail before any write. Creation, QC sampling, receiving treatment and dedicated custody acknowledgements keep their existing permissions. A date correction must preserve opening-balance eligibility and point-in-time treatment evidence. This permission policy supersedes the earlier receiver quantity-correction exception; see ADR-008.
+
+ADR-011 permits Receipts Edit or Admin within authorized facility scope to correct an existing, server-verified, non-inventory Lot Sample or Door Sample. Require one operator reason, one atomic Save, a reviewed version and retry protection. Grower and grower lot, active variety/production profile, room within the same facility and represented bin count may change together. Reject conflicting physical origin or custody and any conversion. Preserve receipt reference, sample ownership, measurements, media, documents, original audits and historical email snapshots. Record structured before/after evidence, actor and time. Refresh live QC associations exactly once under the corrected identity. Do not resend communications. Represented bins describe the sample only and never affect physical inventory, treatment, custody or weighting. See [the approval record](RECEIPT_EDIT_AUTHORIZATION.md).
 
 ## REC-002 — Partial receipt custody
 
@@ -99,6 +101,13 @@ Receipt workflow, not historical records or unrelated operation checks.
 ## ROOM-001 — Consistent room eligibility
 
 Valid fruit can enter eligible open rooms under the same supported evidence/eligibility contract. Enforce actual permission, facility, seal and operation constraints. An unrelated historical projection defect must not arbitrarily block a valid operation whose required authority/treatment evidence is sufficient. This does not waive strict release readiness or authorize bypassing an unresolved operation-specific proof.
+
+Audited receipt identity correction of already-held fruit and evidence-backed
+reconciliation of an earlier misposted quantity reduction may update accounting
+in an active sealed room. These operations do not assert physical movement.
+Physical room moves and new placements still require eligible unsealed rooms.
+Origin, treatment, conservation, administrator, reason and audit requirements
+remain in force. See ADR-010 and its explicit owner approval.
 
 ## AUD-001 — Historical evidence
 

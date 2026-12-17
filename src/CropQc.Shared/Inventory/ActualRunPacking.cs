@@ -32,7 +32,7 @@ public sealed record PackingPlan(ImmutableArray<PackingTier> Tiers)
         var current = Build(creditedSlices ?? position.TreatmentSlices, parts);
         if (position.PackingEvidence is not { } evidence)
             return new([]) { Conflict = "Missing room history. Reconcile the source before packing." };
-        var ledger = evidence.Ledger.Where(l => !evidence.ClosedLedgerIds.Contains(l.Id)
+        var ledger = evidence.Ledger.Where(l => !evidence.ExcludedFromReplay(l.Id)
             && !(l.VoidedRunLeg && l.Kind is "BinsRun" or "BinsRunReversal")
             && own?.Contains(l.Id) != true).ToArray();
         var later = ledger.Where(l => (l.PhysicalPlacementAt ?? l.At) > at).ToArray();

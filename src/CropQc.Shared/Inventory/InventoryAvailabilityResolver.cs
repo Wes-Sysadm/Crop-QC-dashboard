@@ -68,7 +68,7 @@ public sealed class InventoryAvailabilityResolver(IInventoryEvidenceLoader loade
         var provenCohorts = InventoryCohortEvidence.Proven(e);
         var balanced = raw == e.AuthoritativeQuantity && !projectionConflict
             && positive.All(x => provenCohorts.Any(p => p.Id == x.Id) || ValidTreatment(x, e)) && e.AuthoritativeQuantity >= 0;
-        var recorded = e.ApplicationAllocationsLoaded && !balanced && (!pool || projectionConflict)
+        var recorded = e.ApplicationAllocationsLoaded && ((!balanced && (!pool || projectionConflict)) || !e.RecordedArrivals.IsEmpty)
             ? InventoryEventReplay.Replay(e) : null;
         var useRecorded = recorded is { QuantityConserved: true, UnresolvedEvents.IsEmpty: true }
             && recorded.Cohorts.All(x => x.State is "Untreated" or "Confirmed");
@@ -270,7 +270,7 @@ public sealed class InventoryAvailabilityResolver(IInventoryEvidenceLoader loade
         // Retain both clocks and disclose every effective-date inversion.
         foreach (var row in e.Ledger.OrderBy(x => x.RecordedAt ?? x.At).ThenBy(x => x.Id))
         {
-            if (e.ClosedLedgerIds.Contains(row.Id)) continue;
+            if (e.ExcludedFromReplay(row.Id)) continue;
             if (!row.ExactIdentity || row.Kind == InventoryLedgerKinds.StartingInventoryImport) { epoch = []; return false; }
             if (balance == 0) rows.Clear();
             balance += row.Quantity;

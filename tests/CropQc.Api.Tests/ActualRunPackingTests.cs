@@ -49,7 +49,13 @@ public sealed class ActualRunPackingTests
         var initial = await Read();
         Assert.Equal([55, 275, 184], initial.Select(p => p.AvailableQuantity).ToArray());
         Assert.Equal(514, initial.Sum(p => p.AuthoritativeQuantity));
-        Assert.All(initial, p => Assert.NotEqual(InventoryConfidence.Proven, p.ReceiptProvenance.Confidence));
+        Assert.All(initial.Take(2), p => Assert.NotEqual(InventoryConfidence.Proven, p.ReceiptProvenance.Confidence));
+        // The third transfer drained one fully documented receipt. ADR-010 can
+        // now carry its exact ancestry even when the old movement omitted it.
+        Assert.Equal(InventoryConfidence.Proven, initial[2].ReceiptProvenance.Confidence);
+        Assert.Equal(3, initial[2].ReceiptProvenance.ReceiptIds.Length);
+        Assert.Equal(await db.Receipts.Where(r => r.GrowerLotId == C && r.BinCount == 88).Select(r => r.Id).SingleAsync(),
+            initial[2].Placements.Single(p => p.Quantity == 88).ReceiptId);
         Assert.Equal(6, initial[1].TreatmentSlices.Length);
         Assert.Equal(4, initial[1].Placements.Count(p => p.Signature == "u"));
         var page = await service.GetPageAsync(new() { Section = "Actual", WarehouseId = 9001, RoomIds = [Room] }, principal, default);

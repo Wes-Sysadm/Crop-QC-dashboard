@@ -1,0 +1,76 @@
+@model EditReceiptPageViewModel
+@{
+    var form = Model.Form;
+    var original = Model.OriginalForm ?? form;
+    var facility = Model.Warehouses.SingleOrDefault(x => x.Id == original.WarehouseId);
+}
+<section class="panel">
+    <h2>@original.ReceiptType · @original.CompuTechReceiptId</h2>
+    <p>@facility?.Code · Crop @original.CropYear · @BusinessTime.FormatPacific(original.ReceivedAt)</p>
+    <p>Correct the information represented by this sample. Saving updates QC reports without moving inventory or sending email.</p>
+    <form class="form-grid" method="post" action="/Receipts/@original.Id/Edit">
+        @Html.AntiForgeryToken()
+        @Html.ValidationSummary(false, "", new { @class = "notice warning wide" })
+        <input type="hidden" name="ReceiptVersion" value="@form.ReceiptVersion" />
+        <input type="hidden" name="OperationKey" value="@form.OperationKey" />
+        <input type="hidden" name="ReceiptType" value="@original.ReceiptType" />
+        <input type="hidden" name="CompuTechReceiptId" value="@original.CompuTechReceiptId" />
+        <input type="hidden" name="CropYear" value="@original.CropYear" />
+        <input type="hidden" name="WarehouseId" value="@original.WarehouseId" />
+        <input type="hidden" name="ReceivedAt" value="@BusinessTime.FormatPacificInput(original.ReceivedAt)" />
+        <input type="hidden" name="GrowerNumber" value="@form.GrowerNumber" />
+        <input type="hidden" name="GrowerName" value="@form.GrowerName" />
+        <div class="field wide">
+            <label for="sampleLot">Grower Lot</label>
+            <select name="GrowerLotId" id="sampleLot" required>
+                <option value="">Select grower and lot</option>
+                @foreach (var lot in Model.GrowerLots.Where(x => x.IsActive))
+                {
+                    <option value="@lot.Id" data-grower="@lot.Grower" data-lot="@lot.LotNumber" selected="@(form.GrowerLotId == lot.Id ? "selected" : null)">@lot.LotNumber - @lot.Grower</option>
+                }
+            </select>
+        </div>
+        <div class="field">
+            <label for="sampleProfile">Variety and production type</label>
+            <select id="sampleProfile" name="FruitProfileId" required>
+                <option value="">Select variety and production type</option>
+                @foreach (var item in Model.FruitProfiles.Where(x => x.IsActive))
+                {
+                    <option value="@item.Id" selected="@(form.FruitProfileId == item.Id ? "selected" : null)">@item.VarietyCode - @item.Name (@item.ProductionType)</option>
+                }
+            </select>
+        </div>
+        <div class="field">
+            <label for="sampleRoom">Room</label>
+            <select id="sampleRoom" name="RoomId" required>
+                <option value="">Select room</option>
+                @foreach (var room in Model.Rooms.Where(x => x.IsActive && x.WarehouseId == original.WarehouseId))
+                {
+                    <option value="@room.Id" selected="@(form.RoomId == room.Id ? "selected" : null)">@(room.CropQcRoomName ?? room.DisplayName ?? room.Code) @room.CompuTechRoomCode</option>
+                }
+            </select>
+        </div>
+        <div class="field">
+            <label for="sampleBins">Represented bins</label>
+            <input id="sampleBins" name="BinCount" type="number" min="0" required value="@(ViewData.ModelState["BinCount"]?.AttemptedValue ?? form.BinCount.ToString())" />
+        </div>
+        <div class="field wide">
+            <label for="sampleReason">Correction reason</label>
+            <textarea id="sampleReason" name="Reason" required maxlength="1000">@form.Reason</textarea>
+        </div>
+        <div class="button-row">
+            <button type="submit">Save correction</button>
+            <a class="button secondary-button" href="/Receipts/@original.Id">Cancel</a>
+        </div>
+    </form>
+</section>
+<script>
+    const sampleLot = document.getElementById("sampleLot");
+    function syncSampleLot() {
+        const selected = sampleLot.selectedOptions[0];
+        sampleLot.form.elements.GrowerName.value = selected?.dataset.grower ?? "";
+        sampleLot.form.elements.GrowerNumber.value = selected?.dataset.lot ?? "";
+    }
+    sampleLot.addEventListener("change", syncSampleLot);
+    syncSampleLot();
+</script>

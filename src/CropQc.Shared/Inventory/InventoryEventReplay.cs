@@ -26,7 +26,7 @@ public static class InventoryEventReplay
         var cohorts = new List<InventoryRecordedCohort>();
         var problems = new List<string>();
         var packed = new Dictionary<long, List<InventoryRecordedCohort>>();
-        var ledger = position.Ledger.IsDefault ? [] : position.Ledger.Where(l => !position.ClosedLedgerIds.Contains(l.Id)).ToImmutableArray();
+        var ledger = position.Ledger.IsDefault ? [] : position.Ledger.Where(l => !position.ExcludedFromReplay(l.Id)).ToImmutableArray();
         var moves = position.Movements.IsDefault ? [] : position.Movements;
         var applications = position.Applications.IsDefault ? [] : position.Applications;
         var receipts = position.Receipts.IsDefault ? [] : position.Receipts;
@@ -100,6 +100,37 @@ public static class InventoryEventReplay
                         }
                         continue;
                     }
+                    // A legacy movement may preserve treatment but omit receipt
+                    // ancestry. Only the validated complete departure/arrival
+                    // replay can supply that ancestry, with identical treatment
+                    // quantities. A matching room or lot is never sufficient.
+                    var recordedArrival = position.RecordedArrivals.Count(x => x.LedgerId == row.Id) == 1
+                        ? position.RecordedArrivals.First(x => x.LedgerId == row.Id) : null;
+                    if (recordedArrival != null && recordedArrival.Cohorts.Sum(c => c.Quantity) == row.Quantity
+                        && (related.GroupBy(m => (m.Signature, m.State)).Any(g =>
+                            recordedArrival.Cohorts.Where(c => (c.Signature, c.State) == g.Key).Sum(c => c.Quantity) != g.Sum(m => m.Quantity))
+                            || recordedArrival.Cohorts.All(c => c.ReceiptId != null) && related.Where(m => m.ReceiptId != null)
+                                .GroupBy(m => (m.ReceiptId, m.Signature, m.State)).Any(g =>
+                                    recordedArrival.Cohorts.Where(c => (c.ReceiptId, c.Signature, c.State) == g.Key).Sum(c => c.Quantity) < g.Sum(m => m.Quantity))))
+                    {
+                        quantityConserved = false;
+                        problems.Add($"Ledger {row.Id}: incoming movement membership contradicts the proven recorded departure.");
+                    }
+                    if (recordedArrival != null && related.All(m => m.ReceiptId == null)
+                        && recordedArrival.Cohorts.Sum(c => c.Quantity) == row.Quantity
+                        && recordedArrival.Cohorts.All(c => c.Quantity > 0 && c.State is "Untreated" or "Confirmed")
+                        && related.GroupBy(m => (m.Signature, m.State)).All(g =>
+                            recordedArrival.Cohorts.Where(c => (c.Signature, c.State) == g.Key).Sum(c => c.Quantity) == g.Sum(m => m.Quantity))
+                        && !applications.Any(a => (a.RoomId == null || a.RoomId == position.Location.RoomId)
+                            && a.AppliedAt >= row.At && (a.RecordedAt ?? a.AppliedAt) < (row.RecordedAt ?? row.At)))
+                    {
+                        cohorts.AddRange(recordedArrival.Cohorts.Select(c => c with
+                        {
+                            Evidence = c.Evidence.Concat(related.Select(m => new InventoryEvidenceReference("TreatmentLineageMovement", m.Id.ToString())))
+                                .Distinct().ToImmutableArray()
+                        }));
+                        continue;
+                    }
                     foreach (var movement in related)
                     {
                         var ids = ApplicationIds(movement.Signature);
@@ -113,7 +144,7 @@ public static class InventoryEventReplay
                         cohorts.Add(new(movement.Quantity, known && crossed.Length == 0 ? movement.Signature : "x",
                             known && crossed.Length == 0 ? movement.State : "Unknown", movement.ReceiptId,
                             known ? ids : [], row.PhysicalPlacementAt ?? row.At, [reference, new("TreatmentLineageMovement", movement.Id.ToString())])
-                        { PlacementUnknown = row.UnverifiedPlacement || row.Kind is not ("TransferIn" or "InterCrewTransferReceive") || movement.ReversesId != null });
+                        { PlacementUnknown = row.UnverifiedPlacement || row.Kind is not ("TransferIn" or "InterCrewTransferReceive" or "ReceiptFacilityPlacement") || movement.ReversesId != null });
                         if (!known) problems.Add($"Movement {movement.Id}: incoming treatment membership is unresolved.");
                         if (crossed.Length > 0) problems.Add($"Ledger {row.Id}, movement {movement.Id}: effective arrival crosses already-recorded applications {string.Join(',', crossed.Select(a => a.Id))}; occupancy allocation requires resolution.");
                     }

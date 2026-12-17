@@ -231,8 +231,12 @@ Keep the normal QC Station Receiving queue receipt-backed unless the user explic
 
 ## Existing receipt edits (ADR-008)
 
-Existing receipt metadata, quantity, identity and location edits require Receipts
-Admin and an operator-entered reason at every entrypoint, regardless of age.
+Under ADR-011, only verified non-inventory Lot and Door Samples permit one
+audited, facility-scoped Receipts Edit or Admin correction of grower/lot,
+profile, room and represented bins. Create alone is insufficient. Block
+contradictory physical evidence and type conversion. All other existing
+receipt edits require Receipts Admin. Every edit requires an operator-entered
+reason regardless of age.
 Keep one Save on the existing Edit page. Dispatch established audited commands;
 never chain partial commits for a multi-kind submission. Preserve operation-specific
 origin, custody, treatment, version and fingerprint evidence. Receipt creation,
