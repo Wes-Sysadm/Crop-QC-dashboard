@@ -73,6 +73,42 @@ public sealed partial class InventoryCommandExecutor
         DateTimeOffset now, int attempt, CancellationToken ct, ActualRun? existingRun = null, ActualRunRevision? existingRevision = null)
     {
         if (c.Kind == InventoryCommandKind.CorrectDirectTransfer) c = c with { EffectiveAt = now };
+        if (c.Kind == InventoryCommandKind.Dump)
+            foreach (var group in inputs.GroupBy(x => x.Result.PositionKey))
+            {
+                var first = group.First();
+                var plan = PackingPlan.ForRun(first.Result, c.EffectiveAt);
+                if (group.All(x => x.Line.Packing == null))
+                {
+                    var explicitSplit = group.GroupBy(x => x.Line.TreatmentSignature)
+                        .ToDictionary(g => g.Key, g => g.Sum(x => x.Line.Quantity));
+                    var issue = plan.Allocate(explicitSplit.Values.Sum(), explicitSplit, out var explicitParts);
+                    Require(issue == null, issue ?? PackingPlan.Mismatch);
+                    // Compatibility requests specify exact treatment quantities. Keep
+                    // that distinction while binding their debit to eligible placements.
+                    foreach (var item in group)
+                    {
+                        var portions = explicitParts.Where(p => p.Signature == item.Line.TreatmentSignature).ToImmutableArray();
+                        Require(portions.Sum(p => p.Quantity) == item.Line.Quantity, PackingPlan.Mismatch);
+                        var proof = new PackingSlice(true, explicitSplit.Values.Sum(), portions) { Explicit = true };
+                        inputs[inputs.IndexOf(item)] = (item.Line with { Packing = proof }, item.Evidence, item.Result);
+                    }
+                    continue;
+                }
+                var intent = first.Line.Packing;
+                Require(intent != null && group.All(x => x.Line.Packing?.Manual == intent.Manual && !x.Line.Packing.Explicit
+                    && x.Line.Packing.Requested == intent.Requested && !x.Line.Packing.Portions.IsDefaultOrEmpty)
+                    && group.Sum(x => (long)x.Line.Quantity) == intent.Requested, PackingPlan.Mismatch);
+                var error = plan.Allocate(intent!.Requested, intent.Manual
+                    ? group.ToDictionary(x => x.Line.TreatmentSignature, x => x.Line.Quantity) : null, out var expected);
+                Require(error == null, error ?? PackingPlan.Mismatch);
+                foreach (var item in group)
+                {
+                    var parts = expected.Where(p => p.Signature == item.Line.TreatmentSignature).ToArray();
+                    Require(parts.Sum(p => p.Quantity) == item.Line.Quantity && parts.SequenceEqual(item.Line.Packing!.Portions),
+                        "Placement or treatment allocation changed. Reload and review the proposal.", InventoryCommandStatus.Stale);
+                }
+            }
         ActualRun? run = null;
         ActualRunRevision? revision = null;
         if (c.Kind == InventoryCommandKind.Dump)
@@ -203,6 +239,11 @@ public sealed partial class InventoryCommandExecutor
                 var rows = await db.TreatmentLineageSegments.Include(x => x.Applications).Where(x => x.RoomId == loc.RoomId
                     && x.Disposition == "Current" && x.CurrentBins > 0 && x.TreatmentSignature == line.TreatmentSignature).OrderBy(x => x.Id).ToListAsync(ct);
                 var remaining = qty;
+                // A known receipt-specific placement must consume its own projection.
+                // A shared projection does not become a receipt claim. Reserve exact
+                // portions first, then permit the existing shared representation.
+                var orderedPacking = line.Packing is { } split && split.Portions.All(p => p.First != null);
+                if (orderedPacking) rows = rows.OrderByDescending(row => row.ReceiptId.HasValue).ToList();
                 foreach (var row in rows.Where(x => InventoryStatusIdentity.NormalizeLineageKey(x.IdentityKey) == i.Key
                     && (!r.UsesIndependentCohorts || r.TreatmentSlices.Where(s => s.Signature == line.TreatmentSignature).Any(s => s.ProjectionIds.Contains(x.Id)))
                     && (c.Kind is not (InventoryCommandKind.ReceiptCorrection or InventoryCommandKind.ReceiptTreatmentAssignment or InventoryCommandKind.ReceiptDepletion) || x.ReceiptId == line.ReceiptId)
@@ -212,6 +253,11 @@ public sealed partial class InventoryCommandExecutor
                     Require(row.IdentityKey == i.Key, "Status alias requires an exact normalization plan before consumption.");
                     var amount = originalRoomTransfer != null ? originalRoomMoves.Where(m => m.DestinationSegmentId == row.Id).Sum(m => m.BinCount)
                         : increase ? remaining : Math.Min(row.CurrentBins, remaining);
+                    if (orderedPacking && row.ReceiptId is long receipt)
+                    {
+                        var assigned = line.Packing!.Portions.Where(p => p.ReceiptId == receipt).Sum(p => p.Quantity);
+                        amount = Math.Min(amount, assigned - allocations.Where(a => a.Segment.ReceiptId == receipt).Sum(a => a.Quantity));
+                    }
                     Require(increase || row.CurrentBins >= amount, "Original destination allocation has been consumed or changed.");
                     if (amount > 0) allocations.Add(new(row, amount));
                     remaining -= amount;
@@ -396,6 +442,9 @@ public sealed partial class InventoryCommandExecutor
                     TransactionType = run != null ? ActualRunTransactionTypes.Depletion : ActualRunTransactionTypes.Legacy,
                     TreatmentStateSnapshot = allocations[0].Segment.TreatmentState,
                     TreatmentSignatureSnapshot = line.TreatmentSignature,
+                    TreatmentSummarySnapshot = line.Packing is { } packing
+                        ? $"{(packing.Explicit ? "Explicit split" : packing.Manual ? "Manual split" : "Automatic LIFO")} · accounting allocation · {(line.TreatmentSignature == "u" ? "Untreated" : line.TreatmentSignature)} · physical identity unverified"
+                        : null,
                     ProductionTypeSnapshot = i.ProductionType,
                     IsOrganicSnapshot = i.IsOrganic,
                     Notes = c.Dispatch?.Notes ?? c.Reason,
@@ -517,6 +566,10 @@ public sealed partial class InventoryCommandExecutor
             AddAudit(db, c, "CanonicalProjectionOperation", r.PositionKey, segmentBefore,
                 new { c.Kind, Quantity = qty, Segments = allocations.Select(x => new { x.Segment.Id, x.Segment.CurrentBins, x.Segment.ConcurrencyVersion, x.Segment.Disposition }) }, now);
             await db.SaveChangesAsync(ct);
+            if (legacyEntry != null && run != null && line.Packing != null)
+                AddAudit(db, c, "ActualRunPacking", $"packing:{legacyEntry.InventoryAdjustmentId}",
+                    new { r.PositionKey, r.Watermark.Fingerprint, line.TreatmentSignature }, line.Packing, now);
+            if (line.Packing != null) await db.SaveChangesAsync(ct);
             if (legacyEntry != null && run == null) parentId = receiptDepletion?.Id ?? legacyEntry.Id;
             await Stage($"PersistedSource{index + 1}", db, attempt, ct);
             var after = loc.Custody == InventoryCustody.Room ? await PhysicalAsync(db, i, loc.WarehouseId, loc.RoomId!.Value, ct) : checked(before - qty);

@@ -8,7 +8,12 @@ using Microsoft.EntityFrameworkCore;
 namespace CropQc.Data.Inventory;
 
 public sealed record InventoryRunCorrectionPosition(InventoryAvailabilityResult Current,
-    ImmutableArray<InventoryTreatmentSlice> AvailableAfterOwnReversal, string? Blocker);
+    ImmutableArray<InventoryTreatmentSlice> AvailableAfterOwnReversal, string? Blocker)
+{
+    public ImmutableArray<long> CreditedIds { get; init; } = [];
+    public string? Method { get; init; }
+    public ImmutableArray<PackingPortion> Placements { get; init; } = [];
+}
 
 /// <summary>Read-only, operation-specific credit from the exact CURRENT run revision.
 /// Does not add the credit to physical authority or authorize any other operation.</summary>
@@ -34,6 +39,7 @@ public sealed class InventoryRunCorrectionAvailability(CropQcDbContext db)
     private async Task<IReadOnlyDictionary<string, InventoryRunCorrectionPosition>> ReadEntriesAsync(InventoryAvailabilityBatch current,
         List<BinsRunEntry> entries, bool invalid, CancellationToken ct)
     {
+        var packing = await InventoryEvidenceLoader.ReadPackingAsync(db, entries.Select(e => e.InventoryAdjustmentId), ct);
         var ids = entries.Select(x => x.Id).ToArray();
         var movements = await db.TreatmentLineageMovements.AsNoTracking().Include(x => x.SourceSegment).ThenInclude(x => x!.Applications)
             .Where(x => ids.Contains(x.BinsRunEntryId ?? 0)).ToListAsync(ct);
@@ -96,10 +102,19 @@ public sealed class InventoryRunCorrectionAvailability(CropQcDbContext db)
                 slices.Add(new(effective.Signature, effective.State, move.BinCount, InventoryConfidence.Proven,
                     [], effective.ApplicationIds, source.ReceiptId is long receipt ? [receipt] : []));
             }
+            var own = entries.Where(e => e.RoomId == p.Location.RoomId && e.WarehouseId == p.Location.WarehouseId
+                    && e.CropYear == p.Identity.CropYear && e.GrowerLotId == p.Identity.GrowerLotId && e.FruitProfileId == p.Identity.FruitProfileId
+                    && e.LotNumber == p.Identity.Lot).Select(e => e.InventoryAdjustmentId).ToImmutableArray();
+            var methods = own.Select(id => packing.TryGetValue(id, out var saved) ? saved.Method : "Legacy").Distinct().ToArray();
             result[p.PositionKey] = new(p, blocked ? [] : slices.GroupBy(x => new { x.Signature, x.State }).Select(g => new InventoryTreatmentSlice(
                 g.Key.Signature, g.Key.State, g.Sum(x => x.Quantity), InventoryConfidence.Proven, g.SelectMany(x => x.ProjectionIds).Distinct().ToImmutableArray(),
                 g.SelectMany(x => x.ApplicationIds).Distinct().ToImmutableArray(), g.SelectMany(x => x.ReceiptEvidenceIds).Distinct().ToImmutableArray())).ToImmutableArray(),
-                blocked ? "The exact current run revision or its restoration evidence requires review." : null);
+                blocked ? "The exact current run revision or its restoration evidence requires review." : null)
+            {
+                CreditedIds = own,
+                Method = methods.Length == 1 ? methods[0] : null,
+                Placements = p.Placements.AddRange(own.Where(packing.ContainsKey).SelectMany(id => packing[id].Portions))
+            };
         }
         return result;
     }

@@ -879,6 +879,7 @@ public sealed class BinsRunPageViewModel
 
 public sealed class BinsRunFilterForm
 {
+    public DateTimeOffset? PackingAt { get; set; }
     public string Section { get; set; } = "Planner";
     public int? WarehouseId { get; set; }
     public int? RoomId { get; set; }
@@ -955,6 +956,8 @@ public sealed class BinsRunForm
 
 public sealed class ActualRunForm
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? PreviewAt { get; set; }
     public long? Id { get; set; }
     public long ConcurrencyVersion { get; set; }
     public string OperationKey { get; set; } = Guid.NewGuid().ToString("N");
@@ -969,6 +972,10 @@ public sealed class ActualRunForm
 
 public sealed class ActualRunLineForm
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? PackingMode { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, int>? Allocation { get; set; }
     public string CanonicalFingerprint { get; set; } = "";
     public string InventoryKey { get; set; } = "";
     public string TreatmentSignature { get; set; } = "";
@@ -1051,7 +1058,8 @@ public sealed record BinsRunInventoryOptionViewModel(
     long? TreatmentReceiptId = null,
     bool IsAvailable = true,
     string? UnavailableReason = null,
-    string CanonicalFingerprint = "");
+    string CanonicalFingerprint = "",
+    CropQc.Shared.Inventory.PackingPlan? PackingPlan = null, string? PackingDiagnostic = null, string? CommittedMethod = null);
 
 public sealed class ActualRunHistoryItemViewModel
 {

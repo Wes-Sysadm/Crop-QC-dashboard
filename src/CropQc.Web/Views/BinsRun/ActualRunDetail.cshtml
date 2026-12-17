@@ -51,16 +51,27 @@
                     @Html.AntiForgeryToken()
                     <input type="hidden" name="ConcurrencyVersion" value="@Model.ConcurrencyVersion" />
                     <input type="hidden" name="OperationKey" value="@Guid.NewGuid().ToString("N")" />
+                    @if (Model.RequiresPackingReview)
+                    {
+                        <input type="hidden" name="RunAt" value="@Model.RunAt.ToString("O")" />
+                        <a href="/BinsRun?Section=Actual&EditActualRunId=@Model.Id">Review allocations to change packing time</a>
+                    }
+                    else
+                    {
                     <label>Run date/time (Pacific)
                         <input type="datetime-local" name="RunAt" value="@BusinessTime.FormatPacificInput(Model.RunAt)" required />
                     </label>
+                    }
                     <label class="wide">Notes
                         <textarea name="Notes" maxlength="1000">@Model.Notes</textarea>
                     </label>
                     <label class="wide">Reason for correction
                         <textarea name="Reason" maxlength="1000" required></textarea>
                     </label>
+                    @if (!Model.RequiresPackingReview)
+                    {
                     <p class="notice warning wide">Correcting the run date changes run reporting and historical run placement. It does not change inventory quantities, source rooms, treatment lineage, packout results, or frozen Run Expectations.</p>
+                    }
                     <button type="submit">Apply Run Detail Correction</button>
                 </form>
             </details>

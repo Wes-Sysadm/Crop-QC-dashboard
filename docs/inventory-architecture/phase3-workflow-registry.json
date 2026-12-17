@@ -239,9 +239,11 @@
       "CancelRun"
     ],
     "Reversal": "CancelRun ReverseRunEntry",
-    "Evidence": "Own current-revision restoration only; facility attribution; isolated incoming cohorts; source origin chain; event-derived reconstruction; exact ledger/projection deltas",
+    "Evidence": "ADR-012 effective-time room placement LIFO or supported manual split with recorded custody, committed method and accounting audit. Own current-revision restoration only; facility attribution; isolated incoming cohorts; source origin chain; event-derived reconstruction; exact ledger/projection deltas",
     "TransactionOwner": "InventoryCommandExecutor (Serializable)",
     "Tests": [
+      "tests/CropQc.Api.Tests/ActualRunPackingTests.cs",
+      "tests/CropQc.Api.Tests/ActualRunCorrectionAvailabilityHttpTests.cs",
       "tests/CropQc.Api.Tests/CanonicalActualRunWorkflowTests.cs",
       "tests/CropQc.Api.Tests/InventoryMovementDestinationTests.cs"
     ],

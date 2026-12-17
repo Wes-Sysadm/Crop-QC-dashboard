@@ -19,7 +19,8 @@ public sealed record InventoryCommandDestination(int WarehouseId, int RoomId);
 public enum InventoryAdjustmentDirection { Decrease, Increase }
 public sealed record InventoryCommandLine(InventoryCommandSource Source, int Quantity,
     string TreatmentSignature, InventoryCommandDestination? Destination = null, long? ReceiptId = null,
-    InventoryAdjustmentDirection AdjustmentDirection = InventoryAdjustmentDirection.Decrease, decimal? PoundsPerBin = null);
+    InventoryAdjustmentDirection AdjustmentDirection = InventoryAdjustmentDirection.Decrease, decimal? PoundsPerBin = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PackingSlice? Packing = null);
 public sealed record InventoryCommand(string OperationKey, InventoryCommandKind Kind, int ActorId,
     DateTimeOffset EffectiveAt, string Reason, ImmutableArray<InventoryCommandLine> Lines,
     int? CounterpartyId = null, string? CustodyGroup = null, long? TreatmentApplicationId = null,
@@ -85,7 +86,7 @@ public static class InventoryCommandPolicy
         new(RequireKnownTreatment: kind != InventoryCommandKind.ManualStockAddition, RequireExactReceipt: kind is InventoryCommandKind.ReceiptCorrection or InventoryCommandKind.ReceiptTreatmentAssignment or InventoryCommandKind.ReceiptDepletion,
             ReceiptId: line.ReceiptId, TreatmentSignature: kind == InventoryCommandKind.ManualStockAddition ? null : line.TreatmentSignature,
             AllowedCustody: line.Source.Location.Custody, ExpectedFingerprint: line.Source.ExpectedFingerprint)
-        { AllowIndependentCohorts = !IsTreatment(kind) || kind == InventoryCommandKind.ReceiptTreatmentAssignment };
+        { IncludePacking = kind == InventoryCommandKind.Dump || line.Packing != null, AllowIndependentCohorts = !IsTreatment(kind) || kind == InventoryCommandKind.ReceiptTreatmentAssignment };
     public static bool IsRoomMove(InventoryCommandKind kind) => kind is InventoryCommandKind.RoomMove
         or InventoryCommandKind.WarehouseTransfer or InventoryCommandKind.ReverseRoomMove
         or InventoryCommandKind.DirectTransfer or InventoryCommandKind.CorrectDirectTransfer;

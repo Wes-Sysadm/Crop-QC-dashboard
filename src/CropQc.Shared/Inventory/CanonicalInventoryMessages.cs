@@ -14,7 +14,14 @@ public static class CanonicalInventoryMessages
         if (result.Blockers.Any(x => x.Code == InventoryBlockerCode.MissingReceiptProvenance)) return "Receipt-specific allocation is ambiguous.";
         if (result.Blockers.Any(x => x.Code == InventoryBlockerCode.InvalidCustody)) return "Inventory custody is inconsistent.";
         if (result.AuthoritativeQuantity < 0) return "This inventory has a negative balance and requires administrator review.";
-        return "Inventory identity or treatment cannot be proven. Ask an administrator to review it.";
+        var held = $"{result.AuthoritativeQuantity} bins on hold.";
+        if (result.Blockers.Any(x => x.Code == InventoryBlockerCode.ConflictingIdentity))
+            return $"{held} Ask an administrator to reconcile the lot, crop, variety and production identity.";
+        if (result.ReplayDiagnostics.Any(x => x.Contains("identity") || x.Contains("origin") || x.Contains("withdrawal")))
+            return $"{held} Historical transactions conflict. Ask an administrator to check original receipts, corrections and transfer pairs.";
+        if (result.Blockers.Any(x => x.Code == InventoryBlockerCode.MixedTreatmentAmbiguity))
+            return $"{held} Treatment groups do not reconcile. Review the movement and application quantities before packing.";
+        return $"{held} Missing treatment evidence. Ask an administrator to check arrival and application records.";
     }
     public static string? Result(InventoryCommandResult result) => result.Status switch
     {

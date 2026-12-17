@@ -644,6 +644,12 @@ public sealed class BinsRunController(
     [Authorize(Policy = AccessPolicyNames.ActualRunsCreate)]
     public async Task<IActionResult> CreateActualRun(ActualRunForm form, CancellationToken cancellationToken)
     {
+        if (!Request.Form.ContainsKey("RunAt") || form.Lines.Any(l => l.PackingMode != null) && form.PreviewAt == null
+            || ModelState.Any(pair => (pair.Key is "RunAt" or "PreviewAt" || pair.Key.StartsWith("Lines[", StringComparison.OrdinalIgnoreCase)) && pair.Value?.Errors.Count > 0))
+        {
+            TempData["Error"] = "Review the packing time and enter valid whole bins for every selected lot and treatment group. Nothing was saved.";
+            return RedirectToAction(nameof(Index), new { Section = "Actual", EditActualRunId = form.Id });
+        }
         var error = await ExecuteActualRunOperationAsync(
             () => binsRunService.CreateActualRunAsync(form, User, cancellationToken),
             "Create",
@@ -658,6 +664,12 @@ public sealed class BinsRunController(
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> UpdateActualRun(long id, ActualRunForm form, CancellationToken cancellationToken)
     {
+        if (!Request.Form.ContainsKey("RunAt") || form.Lines.Any(l => l.PackingMode != null) && form.PreviewAt == null
+            || ModelState.Any(pair => (pair.Key is "RunAt" or "PreviewAt" || pair.Key.StartsWith("Lines[", StringComparison.OrdinalIgnoreCase)) && pair.Value?.Errors.Count > 0))
+        {
+            TempData["Error"] = "Review the packing time and enter valid whole bins for every selected lot and treatment group. Nothing was saved.";
+            return RedirectToAction(nameof(Index), new { Section = "Actual", EditActualRunId = form.Id });
+        }
         var error = await ExecuteActualRunOperationAsync(
             () => binsRunService.UpdateActualRunAsync(id, form, User, cancellationToken),
             "Edit",

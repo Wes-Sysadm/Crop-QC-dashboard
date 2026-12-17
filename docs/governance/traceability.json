@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "specificationVersion": "1.5.0",
+  "specificationVersion": "1.6.0",
   "rules": [
     {
       "id": "INV-001",
@@ -188,7 +188,9 @@
       "code": [
         "src/CropQc.Data/Inventory/InventoryCommandExecutor.cs",
         "src/CropQc.Web/Services/InventoryConservationReportService.cs",
-        "src/CropQc.Web/Services/InventoryConservationReportService.Compensation.cs"
+        "src/CropQc.Web/Services/InventoryConservationReportService.Compensation.cs",
+        "src/CropQc.Data/Inventory/InventoryCommandRunRevisions.cs",
+        "src/CropQc.Data/Inventory/InventoryCommandRecordedCohorts.cs"
       ],
       "tests": [
         {
@@ -256,6 +258,24 @@
           "member": "Direct_transfer_failure_rolls_back_all_allocations_history_and_audits",
           "kind": "postgres",
           "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.ActualRunPackingTests",
+          "member": "Two_sessions_cannot_commit_the_same_preview_twice",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.ActualRunPackingTests",
+          "member": "Later_commitments_reserve_their_original_stock",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.HistoricalReceiptReconciliationTests",
+          "member": "Packing_after_reconciliation_preserves_placement_and_restores_corrected_stock",
+          "kind": "postgres",
+          "required": true
         }
       ],
       "gap": "Whole-production accounting requires a fresh read-only release report; no live quantities certified by CI."
@@ -301,7 +321,9 @@
       "id": "INV-005",
       "code": [
         "src/CropQc.Data/Inventory/InventoryEvidenceLoader.cs",
-        "src/CropQc.Shared/Inventory/InventoryAvailabilityResolver.cs"
+        "src/CropQc.Shared/Inventory/InventoryAvailabilityResolver.cs",
+        "src/CropQc.Data/Inventory/InventoryEvidenceLoader.ClosedHistory.cs",
+        "src/CropQc.Shared/Inventory/InventoryEventReplay.cs"
       ],
       "tests": [
         {
@@ -399,6 +421,12 @@
           "member": "Mixed_modern_peers_preserve_legacy_dependencies_unknown_ancestry_and_safety_blocks",
           "kind": "postgres",
           "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.ActualRunPackingTests",
+          "member": "Invalid_closed_history_and_missing_application_sources_cannot_fund_a_run",
+          "kind": "postgres",
+          "required": true
         }
       ],
       "gap": "Corrected historical receipt replay remains conservative; #273 revision diagnostics do not prove surviving custody."
@@ -476,7 +504,9 @@
         "src/CropQc.Data/Inventory/InventoryCommandReceiptChanges.cs",
         "src/CropQc.Data/Inventory/InventoryEvidenceLoader.RecordedCustody.cs",
         "src/CropQc.Shared/Inventory/InventoryRecordedCustodyReplay.cs",
-        "src/CropQc.Web/Services/InventoryConservationReportService.Compensation.cs"
+        "src/CropQc.Web/Services/InventoryConservationReportService.Compensation.cs",
+        "src/CropQc.Shared/Inventory/ActualRunPacking.cs",
+        "src/CropQc.Data/Inventory/InventoryCommandOperations.cs"
       ],
       "tests": [
         {
@@ -558,6 +588,12 @@
           "required": true
         },
         {
+          "type": "CropQc.Api.Tests.ActualRunPackingTests",
+          "member": "December_second_uses_late_recorded_first_arrival_and_preserves_fifth_treatment",
+          "kind": "postgres",
+          "required": true
+        },
+        {
           "type": "CropQc.Api.Tests.HistoricalReceiptReconciliationTests",
           "member": "Held_identity_and_variety_follow_placement_and_transfer_without_inheriting_unrelated_treatment",
           "kind": "postgres",
@@ -570,7 +606,10 @@
       "id": "TRT-002",
       "code": [
         "src/CropQc.Data/Inventory/InventoryCommandTreatmentReversal.cs",
-        "src/CropQc.Shared/Inventory/InventoryCustodyTreatment.cs"
+        "src/CropQc.Shared/Inventory/InventoryCustodyTreatment.cs",
+        "src/CropQc.Shared/Inventory/ActualRunPacking.cs",
+        "src/CropQc.Data/Inventory/InventoryCommandOperations.cs",
+        "src/CropQc.Web/Services/BinsRunService.Canonical.cs"
       ],
       "tests": [
         {
@@ -614,6 +653,18 @@
           "member": "Repeated_same_cohort_credits_preserve_the_original_destination",
           "required": true,
           "kind": "postgres"
+        },
+        {
+          "type": "CropQc.Api.Tests.ActualRunPackingTests",
+          "member": "Three_lots_pack_atomically_edit_override_and_restore_exact_placements",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.ActualRunPackingTests",
+          "member": "Destination_arrival_beats_receiving_date_and_tied_treatments_require_a_known_split",
+          "kind": "postgres",
+          "required": true
         }
       ],
       "gap": "PR #271 now exercises immutable same-lot mixed transit/held cohorts; runtime rollback rehearsal remains a separate mandatory gate, not implied by these tests."
@@ -966,7 +1017,10 @@
     {
       "id": "AUD-001",
       "code": [
-        "src/CropQc.Data/Inventory/InventoryCommandExecutor.cs"
+        "src/CropQc.Data/Inventory/InventoryCommandExecutor.cs",
+        "src/CropQc.Web/Services/BinsRunService.cs",
+        "src/CropQc.Data/Inventory/InventoryRunCorrectionAvailability.cs",
+        "src/CropQc.Web/Views/BinsRun/Index.cshtml"
       ],
       "tests": [
         {
@@ -978,6 +1032,12 @@
         {
           "type": "CropQc.Api.Tests.CanonicalReceiptCorrectionWorkflowTests",
           "member": "Correction_failure_rolls_back_receipt_projection_ledger_override_and_audits",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.ActualRunCorrectionAvailabilityHttpTests",
+          "member": "Rendered_revisions_preserve_methods_until_intentional_changes_and_recheck_time",
           "kind": "postgres",
           "required": true
         },
