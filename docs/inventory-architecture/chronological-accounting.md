@@ -12,7 +12,15 @@ The existing run revision is the unit of linked compensation. Restore the involv
 
 Re-read stored portions, ledger, treatment projections and recorded replay before commit. Reject mismatches. The journal binds a retry to the entire original intent. The shared exception journal stages a scoped accounting notification keyed by predecessor inside the same transaction. There is no dispatcher. This path does not activate general exception capture, automatic repair or job processing.
 
+### Administrative changes
+
+Read the original run time, facility and actual restored ledger positions inside the transaction. Revisit the released inventory even if no replacement line survives. A move to a later time replays the intervening automatic commitments before allocating the replacement in both preview and commit. Combine later dependencies of the original and replacement positions by run. Only a changed automatic group can receive a different allocation. Leave manual and unclassified portions reserved. A reporting lock or incompatible physical evidence rolls the entire correction back. The existing administrator, reason, version, audit, notification and retry requirements still apply.
+
+The cancellation and removed-lot regressions return a later 19-bin run to its original receipt with 141 bins left on that identity. Removing only that lot preserves the other 281 bins. Separate cases exercise time, identity and room changes, interruption, duplicate requests, manual protection and reporting locks. An exploratory restore-only test expecting a historical pair of 68 and 1,122 available bins is unrelated to this changed behavior. It tests a new submission without a dependent reversal, and the current protected baseline has zero on both positions. Do not reseed that obsolete snapshot or count the skipped case as passing. The current protected four-lot sequence and focused synthetic tests cover the applicable risks.
+
 ### Transfer boundary
+
+See the [separate transfer implementation handoff](transfer-accounting-handoff.md).
 
 Current direct-transfer forms submit explicit treatment signatures. Transfer-all submits every selected quantity. Historical transfers have no reliable general Automatic method marker. Keep original transfer quantities, timestamps, signatures, movements, rooms and downstream custody fixed. A packing allocation must be consistent with the surviving stock after those transfers. A conflict requiring a different transfer allocation remains blocked. Do not deduce an automatic choice from a missing operator field. Before expanding that boundary, add positive transfer method evidence and an immutable accounting chain with source and destination validation through all dependent rooms, including cross-facility reporting and reversals. Exercise reassignment, corrections and protected downstream activity in independent PostgreSQL sessions before authorizing it.
 

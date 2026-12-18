@@ -1,0 +1,20 @@
+# Transfer accounting follow-up to ADR-014
+
+## Scope and authority
+
+PR #298 revises supported automatic **packing** only. Transfers remain fixed, including transfer-all, explicit treatment splits and historical selections without affirmative method evidence. A missing field, a single displayed option or a balanced movement cannot prove an automatic choice. Preserve all original method evidence. Physical transfer facts, applications and membership stay authoritative.
+
+## Next transfer PR
+
+1. Persist the selected method on each new allocation as Automatic, Manual or explicit legacy evidence. Bind the source fingerprint, submitted quantity, physical and recorded times, actor and stable operation key. Keep protected records as unknown or explicit, without retroactive classification. Store supported placement, treatment and nullable receipt evidence per portion.
+2. Append an immutable accounting revision with predecessor, input evidence hash, initiating command and original and revised portions. Enforce one effective revision and idempotent command replay. Retain every physical movement, receipt, dispatch, placement, correction, audit and snapshot. Keep historical reads selectable by recorded revision. Avoid creating a second inventory writer.
+3. Under the canonical serializable transaction, discover dependencies from both released and requested positions. Follow each outgoing leg through in-transit, acknowledged, held, placed, returned and onward stock. Revisit every receiving room and facility and all subsequent dependent automatic packing and transfer allocations in physical time order. Lock and revalidate both sides and their versions. Fail closed on cycles or incomplete links. Enforce both facilities’ authorization and reporting boundaries.
+4. Apply the approved placement order only to positively automatic portions. Protect manual choices, unknown methods, treatment application membership, corrections, losses, operator-confirmed placements and reporting locks. Never move an application between cohorts. Shared eligibility does not grant receipt-specific custody. For partial dispatch, receipt, placement or return, conserve the exact remaining quantity of the parent and each treatment group. Preserve unverified assignments.
+5. For an edit or reversal, follow the effective allocation as well as the predecessor. Offset only the affected linked portions, replay downstream dependencies, verify each debit, credit, treatment and destination independently and commit the whole connected set or none. Reversal and duplicate requests must not reopen a previously consumed portion. Include cross-facility, two-hop, split, mixed treatment, correction, cancellation, failure-injection, stale form and concurrent tests.
+6. Write one scoped change audit with before/after portions and linked records. Stage one deduplicated owner intent per accounting revision using the existing exception architecture. Keep dispatch disabled until separately authorized.
+
+## Sequencing and recovery
+
+Transfer method capture, the revision reader and independent replay can proceed independently of B and C. B owns durable reported and pending lots, permissions and non-reserving reporting. Until B lands, refuse unsupported deductions with a specific conflict and preserve the prior state. C consumes inventory-change events, revalidates pending lines against their original cutoff and handles deduplicated notifications and shared-ancestry advisories. It must never create a competing transfer writer.
+
+Use an additive migration for method evidence, revision links, operation uniqueness and active-version concurrency. Preserve unknown methods by default. Review indexes and bounds on a verified restore. Deploy compatible readers before enabling writes. Rehearse candidate, restricted rollback and candidate on one unchanged database including outstanding custody and intents. A rollback without revision-aware readers must restrict affected reads and writes or use a compatible recovery package. Never delete history or restore over new activity. Retain the standard backup, release and activation gates.

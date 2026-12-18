@@ -9,7 +9,7 @@
     "Path": "src/CropQc.Data/Inventory/InventoryCommandChronology.cs",
     "Classification": "Canonical infrastructure",
     "Reason": "Private executor participant uses the existing linked run compensation and allocation methods. Recheck stock, original method, reporting locks, final replay and treatment before the sole transaction commits.",
-    "Sha256": "1E592675709EB1547DB5CE34037602A7A941D3A8783358223F6A9D60D8F4279C"
+    "Sha256": "5DD85FBB850D2C6D88DCB3CA6D05BF5F6F6F4010FE806AD7A46C50CAE2A1B228"
   },
   {
     "Reason": "Reviewed read-only categories and held quantities derived from funded ledger relationships. Invalid proof blocks readiness; legacy movement allowlist not broadened.",
@@ -105,7 +105,7 @@
     "Path": "src/CropQc.Data/Inventory/InventoryCommandExecutor.cs",
     "Classification": "Canonical infrastructure",
     "Reason": "Keep final origin checks. Validate fingerprints before linked accounting compensation and reload inside the same Serializable command. Commit the audit and idempotency key together.",
-    "Sha256": "27A8BCBAFF69CA541A2C5DA7030C6C5710EDEFE2AEF328780FEA6D589403CFA1"
+    "Sha256": "CF29369CD870E584E1C4FD05A4252FA0597F67926ED0ED5A5AD69F67BC6C796D"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryCommandManualStock.cs",
@@ -195,7 +195,7 @@
     "Path": "src/CropQc.Data/Inventory/InventoryCommandRunRevisions.cs",
     "Classification": "Canonical infrastructure",
     "Reason": "Restore the exact current revision after validating its preview. Revalidate dependent automatic packing before applying a revised run and independently verify its effects.",
-    "Sha256": "19C3737E172B13659BCA7EDCA934346EF795A77EA070F5B520C00C6DB98F14EA"
+    "Sha256": "1ED007BFA9277196CB0A839023120A4BD15981AF1199662AF907F94020891E3C"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryCommandTransitEdits.cs",
@@ -351,13 +351,13 @@
     "Path": "src/CropQc.Web/Services/BinsRunService.Canonical.cs",
     "Classification": "Canonical service adapter",
     "Reason": "Keep origin checks and visible historical signatures with zero current quantity. Show committed accounting summary, with no write outside the canonical executor.",
-    "Sha256": "594C580742F244FB357C8F9DF70941ABE5F41A08429EE410C8BBF4B7349814CA"
+    "Sha256": "62FFD2CDA0DC5E062DC5CE105334CD6302499380CB43971CE3311F832C97BA9E"
   },
   {
     "Path": "src/CropQc.Web/Services/BinsRunService.cs",
     "Classification": "Legacy OFF branch with canonical dispatcher",
     "Reason": "Ordinary physical entry points dispatch on the global gate. Retained legacy body cannot save physical effects while ON; registered adapter tests exercise the canonical path.",
-    "Sha256": "D498108B405E93BE0D5370C01192ED88707AA7234E1291B913CAE67A1B1053AF"
+    "Sha256": "7E53E35D48BFC3191A10C11E704D6168D47D5020EE69F4614B431B5280A464ED"
   },
   {
     "Path": "src/CropQc.Web/Services/CanonicalQcFruitIdentity.cs",

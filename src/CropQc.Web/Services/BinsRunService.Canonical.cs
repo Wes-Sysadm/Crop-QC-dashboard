@@ -11,15 +11,18 @@ namespace CropQc.Web.Services;
 public sealed partial class BinsRunService
 {
     private async Task<string?> ReverseCanonicalRunAsync(long id, long? version, string key, string reason, ClaimsPrincipal user,
-        InventoryCommandKind kind, string submission, CancellationToken ct)
+        InventoryCommandKind kind, string submission, CancellationToken ct, CancelActualRunForm? cancellation = null)
     {
         if (canonicalCommands == null) return "Canonical inventory command execution is not configured.";
         var actor = await CurrentUserIdAsync(user, ct);
         if (actor == null) return "The current active user could not be resolved.";
         var replay = await CanonicalApplicationReplay.TryAsync(dbContext, canonicalCommands, key, actor.Value, kind, submission, ct);
-        if (replay != null) return CanonicalInventoryMessages.Result(replay);
-        return CanonicalInventoryMessages.Result(await canonicalCommands.ExecuteAsync(new(key, kind, actor.Value, BusinessTime.UtcNow,
-            reason, [], ApplicationIntent: submission, PhysicalParentId: id, ExpectedParentVersion: version), ct));
+        var result = replay ?? await canonicalCommands.ExecuteAsync(new(key, kind, actor.Value, BusinessTime.UtcNow,
+            reason, [], ApplicationIntent: submission, PhysicalParentId: id, ExpectedParentVersion: version), ct);
+        var error = CanonicalInventoryMessages.Result(result);
+        if (cancellation != null && error == null && result.Detail.StartsWith("Run ", StringComparison.Ordinal))
+            cancellation.AccountingSummary = $"Actual Run canceled. Automatic accounting revised. {result.Detail}";
+        return error;
     }
     private async Task<IReadOnlyList<InventorySnapshot>> CanonicalPlanningSnapshotsAsync(IReadOnlyList<InventorySnapshot> snapshots, CancellationToken ct)
     {

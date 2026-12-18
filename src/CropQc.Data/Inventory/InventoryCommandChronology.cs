@@ -10,21 +10,80 @@ namespace CropQc.Data.Inventory;
 public sealed partial class InventoryCommandExecutor
 {
     private sealed record Rebooking(ActualRun Run, ActualRunRevision Previous, InventoryCommand Revision,
-        BinsRunEntry[] Entries, Dictionary<long, PackingSlice> Original);
+        BinsRunEntry[] Entries, Dictionary<long, PackingSlice> Original, HashSet<long> Affected);
+
+    private sealed record ReleasedScope(DateTimeOffset At, int Warehouse, int? Facility, HashSet<long> Later);
+
+    private async Task<ImmutableArray<InventoryCommandEffect>> CancelChronologicallyAsync(CropQcDbContext db,
+        CanonicalProjectionFactory factory, InventoryCommand command, DateTimeOffset now, int attempt,
+        List<string> summaries, CancellationToken ct)
+    {
+        var restored = await ReverseRunAsync(db, factory, command, now, attempt, ct);
+        await ReconcileReleasedAsync(db, factory, command, restored, now, attempt, summaries, ct);
+        return restored;
+    }
+
+    // Discover old positions from the persisted reversal, even if the editor
+    // no longer submits that lot, room or identity. A cancellation has no lines.
+    private async Task<ReleasedScope> ReconcileReleasedAsync(CropQcDbContext db, CanonicalProjectionFactory factory,
+        InventoryCommand command, ImmutableArray<InventoryCommandEffect> restored, DateTimeOffset now, int attempt,
+        List<string> summaries, CancellationToken ct)
+    {
+        var original = db.ActualRuns.Local.Single(r => r.Id == command.PhysicalParentId);
+        var ids = restored.SelectMany(x => x.LedgerIds).ToArray();
+        var sources = await db.RoomInventoryAdjustments.AsNoTracking().Where(l => ids.Contains(l.Id))
+            .Select(l => new { l.RoomId, l.WarehouseId }).ToArrayAsync(ct);
+        Require(sources.Length == ids.Length && sources.Length > 0 && sources.All(s => s.WarehouseId == sources[0].WarehouseId),
+            "Review the original run's source facility before changing this run.");
+        var scope = new ReleasedScope(original.RunAt, sources[0].WarehouseId, original.RunFacilityWarehouseId, []);
+        var rooms = sources.Select(s => s.RoomId).Distinct().ToArray();
+        if (!await db.BinsRunEntries.AnyAsync(b => rooms.Contains(b.RoomId) && b.RunAt > original.RunAt
+            && b.ActualRunId != null && !b.IsReversed && b.TransactionType == ActualRunTransactionTypes.Depletion, ct)) return scope;
+        var batch = await new InventoryEvidenceLoader(db).LoadAsync(new(scope.Warehouse, [.. rooms]) { VerifyOrigins = true }, now, ct);
+        var before = new HashSet<long>();
+        foreach (var e in batch.Positions.Where(e => e.Ledger.Any(l => ids.Contains(l.Id))))
+        {
+            var retained = command.Lines.Any(l => l.Source.Location.RoomId == e.Location.RoomId && l.Source.Identity.Key == e.Identity.Key);
+            var later = e.Ledger.Where(l => l.At > scope.At && PackingPlan.IsAutomatic(l)
+                && (!retained || l.At <= command.EffectiveAt)).ToArray();
+            if (later.Length == 0) continue;
+            var position = InventoryAvailabilityResolver.Resolve(e, new() { IncludePacking = true, AllowIndependentCohorts = true });
+            Require(position.IsOperable && position.Placements.Sum(p => p.Quantity) == position.AuthoritativeQuantity,
+                $"Lot {e.Identity.Lot} needs a review of its released stock and subsequent packing.");
+            var error = PackingPlan.ReplanReleased(position.Placements, later, out _, out var changed, out _);
+            Require(error == null, $"Lot {e.Identity.Lot}: {error}");
+            if (changed.Count == 0) continue;
+            Require(!e.Applications.Any(a => a.AppliedAt > scope.At || a.ReversedAt > scope.At),
+                $"Lot {e.Identity.Lot} has an intervening treatment. Review its original membership.");
+            foreach (var leg in later.Where(l => changed.Contains(l.Id)))
+            {
+                if (command.Kind == InventoryCommandKind.CancelRun || leg.At <= command.EffectiveAt) before.Add(leg.Id);
+                else scope.Later.Add(leg.Id);
+            }
+        }
+        // Reapply crossed runs first. Defer later changes so both sides of
+        // a replacement share a single revision of each dependent run.
+        if (before.Count > 0)
+        {
+            var plans = await RestoreDependenciesAsync(db, factory, command, scope, before, now, attempt, ct);
+            summaries.AddRange(await CompleteChronologyAsync(db, factory, command, plans, now, attempt, ct));
+        }
+        return scope;
+    }
 
     // Restore linked accounting in reverse order inside the caller's Serializable transaction.
     // No cancellation, independent commit, redating or new inventory origin.
     private async Task<List<Rebooking>> PrepareChronologyAsync(CropQcDbContext db, CanonicalProjectionFactory factory,
         InventoryCommand command, DateTimeOffset now, int attempt, CancellationToken ct,
-        IReadOnlyDictionary<string, InventoryRunCorrectionPosition>? corrections = null)
+        IReadOnlyDictionary<string, InventoryRunCorrectionPosition>? corrections = null, ReleasedScope? releasedScope = null)
     {
         var plans = new List<Rebooking>();
-        if (command.Kind != InventoryCommandKind.Dump || !command.Lines.Any(l => l.Packing != null)) return plans;
+        if (command.Kind != InventoryCommandKind.Dump || (!command.Lines.Any(l => l.Packing != null) && releasedScope?.Later.Count is not > 0)) return plans;
         var rooms = command.Lines.Select(l => l.Source.Location.RoomId!.Value).Distinct().ToArray();
-        if (!await db.BinsRunEntries.AsNoTracking().AnyAsync(b => rooms.Contains(b.RoomId) && b.RunAt > command.EffectiveAt
+        if (releasedScope?.Later.Count is not > 0 && !await db.BinsRunEntries.AsNoTracking().AnyAsync(b => rooms.Contains(b.RoomId) && b.RunAt > command.EffectiveAt
             && b.ActualRunId != null && !b.IsReversed && b.TransactionType == ActualRunTransactionTypes.Depletion, ct)) return plans;
         var batch = await new InventoryEvidenceLoader(db).LoadAsync(new(null, [.. rooms]) { VerifyOrigins = true }, now, ct);
-        var affected = new HashSet<long>();
+        var affected = releasedScope?.Later ?? new HashSet<long>();
         foreach (var group in command.Lines.GroupBy(l => (l.Source.Location.RoomId, l.Source.Identity.Key)))
         {
             var e = batch.Positions.SingleOrDefault(x => x.Location.RoomId == group.Key.RoomId && x.Identity.Key == group.Key.Key);
@@ -51,11 +110,22 @@ public sealed partial class InventoryCommandExecutor
                 .Skip(previousPosition.Current.Placements.Length).Any(old =>
                     expected.Where(old.Matches).Sum(q => q.Quantity) < old.Quantity);
             if (!released && !expected.Any(p => position.Placements.Where(p.Matches).Sum(q => q.Quantity) < p.Quantity)) continue;
+            error = PackingPlan.ReplanReleased(position.Placements, later, out _, out var changed, out _, expected);
+            Require(error == null, $"Lot {e.Identity.Lot}: {error}");
+            if (changed.Count == 0) continue;
             Require(!e.Applications.Any(a => a.AppliedAt > command.EffectiveAt || a.ReversedAt > command.EffectiveAt),
                 $"Lot {e.Identity.Lot} has an intervening treatment. Review its original membership.");
-            affected.UnionWith(later.Select(l => l.Id));
+            affected.UnionWith(changed);
         }
         if (affected.Count == 0) return plans;
+        var scope = new ReleasedScope(command.EffectiveAt, command.Lines[0].Source.Location.WarehouseId, command.Run?.FacilityWarehouseId, affected);
+        return await RestoreDependenciesAsync(db, factory, command, scope, affected, now, attempt, ct);
+    }
+
+    private async Task<List<Rebooking>> RestoreDependenciesAsync(CropQcDbContext db, CanonicalProjectionFactory factory,
+        InventoryCommand command, ReleasedScope scope, HashSet<long> affected, DateTimeOffset now, int attempt, CancellationToken ct)
+    {
+        var plans = new List<Rebooking>();
         var ids = affected.ToArray();
         var targets = await db.BinsRunEntries.Where(b => ids.Contains(b.InventoryAdjustmentId) && !b.IsReversed)
             .Select(b => b.ActualRunId).ToArrayAsync(ct);
@@ -69,10 +139,10 @@ public sealed partial class InventoryCommandExecutor
                 && b.TransactionType == ActualRunTransactionTypes.Depletion).OrderBy(b => b.Id).ToArrayAsync(ct);
             var original = await InventoryEvidenceLoader.ReadPackingAsync(db, entries.Select(b => b.InventoryAdjustmentId), ct);
             var previous = run.Revisions.Single(r => r.IsCurrent);
-            Require(entries.Length > 0 && entries.All(b => b.WarehouseId == command.Lines[0].Source.Location.WarehouseId)
-                && (run.RunFacilityWarehouseId == null || run.RunFacilityWarehouseId == command.Run?.FacilityWarehouseId),
+            Require(entries.Length > 0 && entries.All(b => b.WarehouseId == scope.Warehouse)
+                && (run.RunFacilityWarehouseId == null || run.RunFacilityWarehouseId == scope.Facility),
                 "Dependent production is outside this facility.");
-            Require(run.Status == ActualRunStatuses.Active && run.RunAt > command.EffectiveAt
+            Require(run.Status == ActualRunStatuses.Active && run.RunAt > scope.At
                 && run.RunProjectionId == null && !await db.PackoutRuns.AnyAsync(p => p.ActualRunId == run.Id, ct)
                 && entries.All(b => b.ActualRunRevisionId == previous.Id && !b.IsReconciled && b.RunAt == run.RunAt
                     && original.TryGetValue(b.InventoryAdjustmentId, out var slice)
@@ -84,7 +154,7 @@ public sealed partial class InventoryCommandExecutor
                 $"Chronological accounting revision of run {run.Id} revision {previous.RevisionNumber}", [],
                 Run: run.RunFacilityWarehouseId is int warehouse ? new(warehouse, run.SalesDeskId, run.RunFacilityAssignmentSource!, run.Notes) : null,
                 PhysicalParentId: run.Id, ExpectedParentVersion: run.ConcurrencyVersion);
-            plans.Add(new(run, previous, revision, entries, original));
+            plans.Add(new(run, previous, revision, entries, original, affected));
         }
         await Stage("ChronologyPlanned", db, attempt, ct);
         foreach (var item in plans.AsEnumerable().Reverse())
@@ -123,7 +193,7 @@ public sealed partial class InventoryCommandExecutor
                 var changed = old.Any(q => old.Where(q.Matches).Sum(x => x.Quantity) != parts.Where(q.Matches).Sum(x => x.Quantity));
                 if (changed)
                 {
-                    Require(!manual && command.Lines.Any(l => l.Source.Location.RoomId == k.RoomId && l.Source.Identity.Key == e.Identity.Key),
+                    Require(!manual && group.Any(b => item.Affected.Contains(b.InventoryAdjustmentId)),
                         $"Run {run.Id} requires a change to a protected allocation.");
                     summaries.Add($"Run {run.Id}, lot {k.LotNumber}: {quantity} bins reallocated. {p.AuthoritativeQuantity - quantity} remaining.");
                 }

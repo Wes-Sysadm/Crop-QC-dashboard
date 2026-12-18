@@ -989,6 +989,8 @@ public sealed class ActualRunLineForm
 
 public sealed class CancelActualRunForm
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? AccountingSummary { get; internal set; }
     public long Id { get; set; }
     public long ConcurrencyVersion { get; set; }
     public string OperationKey { get; set; } = Guid.NewGuid().ToString("N");

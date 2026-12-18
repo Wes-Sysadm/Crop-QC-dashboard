@@ -28,6 +28,58 @@ public sealed record PackingPlan(ImmutableArray<PackingTier> Tiers)
     public int Limit(PackingPortion part) => Conflict == null ? part.Quantity :
         Math.Min(part.Quantity, Current.Where(p => p.Matches(part)).Sum(p => p.Quantity));
 
+    // The surviving pool already excludes manual, legacy and physical commitments.
+    // Add back only the automatic portions under consideration, then spend them
+    // at their own cutoffs. This is a proposal, never authoritative inventory.
+    public static string? ReplanReleased(ImmutableArray<PackingPortion> available, InventoryLedgerEvidence[] subsequent,
+        out ImmutableArray<PackingPortion> remainder, out HashSet<long> changed, out List<PackingPortion> allocated,
+        IEnumerable<PackingPortion>? reserved = null)
+    {
+        remainder = available;
+        changed = [];
+        allocated = [];
+        if (subsequent.Length == 0) return null;
+        if (subsequent.Any(l => !IsAutomatic(l))) return "Review the original packing method.";
+        var pool = available.Concat(subsequent.SelectMany(l => l.Packing!.Portions)).ToList();
+        if (reserved != null && !Subtract(pool, reserved)) return "Review the earlier packing allocation.";
+        foreach (var group in subsequent.GroupBy(l => l.At).OrderBy(g => g.Key))
+        {
+            var old = group.SelectMany(l => l.Packing!.Portions).ToArray();
+            var eligible = pool.Where(p => p.Last <= group.Key).ToArray();
+            var plan = FromPortions(eligible);
+            var error = plan.Allocate(old.Sum(p => p.Quantity), null, out var parts);
+            if (error != null) return $"Review packing at {group.Key:u}. {error}";
+            if (old.Any(p => old.Where(p.Matches).Sum(x => x.Quantity) != parts.Where(p.Matches).Sum(x => x.Quantity)))
+                changed.UnionWith(group.Select(l => l.Id));
+            allocated.AddRange(parts);
+            if (!Subtract(pool, parts)) return "Review the original placement evidence.";
+        }
+        remainder = [.. pool];
+        return null;
+    }
+
+    private static PackingPlan FromPortions(IEnumerable<PackingPortion> parts) =>
+        Build(parts.Select(p => new InventoryTreatmentSlice(p.Signature, "", p.Quantity,
+            InventoryConfidence.Proven, [], [], [])), parts);
+
+    private static bool Subtract(List<PackingPortion> pool, IEnumerable<PackingPortion> parts)
+    {
+        foreach (var part in parts)
+        {
+            var left = part.Quantity;
+            foreach (var match in pool.Where(part.Matches).ToArray())
+            {
+                pool.Remove(match);
+                var amount = Math.Min(left, match.Quantity);
+                if (match.Quantity > amount) pool.Add(match with { Quantity = match.Quantity - amount });
+                left -= amount;
+                if (left == 0) break;
+            }
+            if (left != 0) return false;
+        }
+        return true;
+    }
+
     // Cut on physical time only after loading and proving the full recorded history.
     // Keep the original recording order inside the cut. A historical claim must
     // fit the surviving placement or a supported later Automatic commitment.
@@ -43,6 +95,16 @@ public sealed record PackingPlan(ImmutableArray<PackingTier> Tiers)
         var ledger = evidence.Ledger.Where(l => !evidence.ExcludedFromReplay(l.Id)
             && !(l.VoidedRunLeg && l.Kind is "BinsRun" or "BinsRunReversal")
             && own?.Contains(l.Id) != true).ToArray();
+        // Moving a correction past another run must preview that run first.
+        var originalAt = evidence.Ledger.Where(l => own?.Contains(l.Id) == true).Select(l => (DateTimeOffset?)l.At).Min();
+        var crossed = ledger.Where(l => originalAt < l.At && l.At <= at && IsAutomatic(l)).ToArray();
+        var error = ReplanReleased(parts, crossed, out parts, out var changed, out var consumed);
+        if (error != null) return new([]) { Conflict = error };
+        if (changed.Count != 0)
+        {
+            current = FromPortions(parts);
+            ledger = ledger.Except(crossed).ToArray();
+        }
         var later = ledger.Where(l => (l.PhysicalPlacementAt ?? l.At) > at).ToArray();
         var treatments = evidence.Applications.Where(a => a.AppliedAt > at || a.ReversedAt > at).ToArray();
         if (later.Length == 0 && treatments.Length == 0 && ledger.All(l => !l.UnverifiedPlacement))
@@ -77,7 +139,8 @@ public sealed record PackingPlan(ImmutableArray<PackingTier> Tiers)
             var index = Array.IndexOf(historicalParts, matches[0]);
             historicalParts[index] = matches[0] with { Quantity = matches[0].Quantity - reserved.Quantity };
         }
-        var free = historicalParts.Where(p => p.Quantity > 0).ToArray();
+        var free = historicalParts.Where(p => p.Quantity > 0).ToList();
+        if (changed.Count != 0 && !Subtract(free, consumed)) return new([]) { Conflict = detail };
         return Build(free.Select(p => new InventoryTreatmentSlice(p.Signature, "", p.Quantity,
             InventoryConfidence.Proven, [], [], [])), free) with
         { Current = supported, Conflict = detail };

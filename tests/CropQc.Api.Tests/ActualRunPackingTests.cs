@@ -386,12 +386,18 @@ public sealed class ActualRunPackingTests
     }
 
     [InventoryPostgresTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Backdated_four_lots_revise_only_automatic_accounting_and_preserve_frozen_history(bool correct)
+    [InlineData("Locked")]
+    [InlineData("CancelLater")]
+    [InlineData("Reduce")]
+    [InlineData("Cancel")]
+    [InlineData("Remove")]
+    [InlineData("MoveDate")]
+    [InlineData("Room")]
+    [InlineData("Identity")]
+    public async Task Backdated_four_lots_revise_only_automatic_accounting_and_preserve_frozen_history(string action)
     {
         await using var f = await Fixture.Create(0);
-        await using (var seed = f.CreateDbContext()) await Seed(seed, chronology: true);
+        await using (var seed = f.CreateDbContext()) await Seed(seed, chronology: true, otherRoom: action == "Room");
         var factory = new CanonicalActualRunWorkflowTests.EnabledFactory(f.Connection);
         await using var db = factory.CreateDbContext();
         var principal = CanonicalReceivingWorkflowTests.Operator().HttpContext!.User;
@@ -443,7 +449,7 @@ public sealed class ActualRunPackingTests
         var allocations = await InventoryEvidenceLoader.ReadPackingAsync(db, entries.Select(b => b.InventoryAdjustmentId)
             .Append(original.InventoryAdjustmentId), default);
         Assert.Equal(990L, Assert.Single(allocations[original.InventoryAdjustmentId].Portions).ReceiptId);
-        (long?, int)[] Parts(int day) => entries.Where(b => b.GrowerLotId == B && b.RunAt == Packed.AddDays(day - 2))
+        (long?, int)[] Parts(int day) => entries.Where(b => b.GrowerLotId == B && b.RunAt == (day == 18 ? Packed.AddDays(15).AddHours(2) : Packed.AddDays(day - 2)))
             .SelectMany(b => allocations[b.InventoryAdjustmentId].Portions).Select(p => (p.ReceiptId, p.Quantity)).OrderByDescending(p => p.ReceiptId).ToArray();
         Assert.Equal([(990L, 44), (986L, 36)], Parts(10));
         Assert.Equal([(986L, 8), (950L, 11)], Parts(17));
@@ -455,7 +461,110 @@ public sealed class ActualRunPackingTests
         var final = (await new InventoryAvailabilityResolver(new InventoryEvidenceLoader(db)).ResolveAsync(
             new(9001, [Room]), new() { IncludePacking = true }, DateTimeOffset.UtcNow)).Positions.Single(p => p.Identity.GrowerLotId == B);
         Assert.Equal([(950L, 13), (956L, 24), (961L, 24)], final.Placements.OrderBy(p => p.ReceiptId).Select(p => (p.ReceiptId, p.Quantity)).ToArray());
-        if (correct)
+        if (action == "Locked")
+        {
+            var first = await db.ActualRuns.AsNoTracking().SingleAsync(x => x.RunAt == earlier.RunAt);
+            await using var fixture = f.CreateDbContext();
+            var finalized = await fixture.BinsRunEntries.FirstAsync(b => b.ActualRunId == original.ActualRunId && !b.IsReversed
+                && b.TransactionType == ActualRunTransactionTypes.Depletion);
+            finalized.IsReconciled = true;
+            await fixture.SaveChangesAsync();
+            var locked = await f.Snapshot();
+            var request = new CancelActualRunForm { Id = first.Id, ConcurrencyVersion = first.ConcurrencyVersion, Reason = "Respect finalized reporting" };
+            Assert.Contains($"Run {original.ActualRunId} has protected", await service.CancelActualRunAsync(request, principal, default));
+            Assert.Equal(locked, await f.Snapshot());
+            Assert.Equal(1, await db.Set<CropQc.Data.Exceptions.ExceptionEvent>().CountAsync(e => e.Kind == "AccountingRevisionQueued"));
+            return;
+        }
+        if (action is "Cancel" or "Remove" or "MoveDate" or "Room" or "Identity")
+        {
+            var run = await db.ActualRuns.AsNoTracking().SingleAsync(r => r.RunAt == earlier.RunAt);
+            if (action == "Cancel")
+            {
+                var request = new CancelActualRunForm { Id = run.Id, ConcurrencyVersion = run.ConcurrencyVersion, Reason = "Earlier production cancelled" };
+                var beforeCancel = await f.Snapshot();
+                Assert.Contains("Interrupt reallocation", await interrupted.CancelActualRunAsync(request, principal, default));
+                Assert.Equal(beforeCancel, await f.Snapshot());
+                Assert.Null(await service.CancelActualRunAsync(request, principal, default));
+                Assert.Contains("19 bins reallocated", request.AccountingSummary);
+                var snapshot = await f.Snapshot();
+                Assert.Null(await service.CancelActualRunAsync(request, principal, default));
+                Assert.Equal(snapshot, await f.Snapshot());
+            }
+            else
+            {
+                var time = action == "MoveDate" ? Packed.AddDays(15).AddHours(2) : run.RunAt;
+                var edit = await service.GetPageAsync(new()
+                {
+                    Section = "Actual",
+                    EditActualRunId = run.Id,
+                    WarehouseId = 9001,
+                    RoomIds = [Room, Other],
+                    PackingAt = time
+                }, principal, default);
+                var change = new ActualRunForm
+                {
+                    Id = run.Id,
+                    ConcurrencyVersion = run.ConcurrencyVersion,
+                    CorrectionReason = action,
+                    SalesDeskId = earlier.SalesDeskId,
+                    RunAt = time,
+                    RunFacilityWarehouseId = 9001,
+                    Lines = []
+                };
+                foreach (var line in earlier.Lines)
+                {
+                    if (line.BinsRun == 80 && action == "Remove") continue;
+                    if (action == "Identity" && line.BinsRun != 80) continue;
+                    var option = action == "Identity" ? edit.AvailableInventory.First(x => x.GrowerLotId == C)
+                        : action == "Room" && line.BinsRun == 80 ? edit.AvailableInventory.First(x => x.GrowerLotId == B && x.RoomId == Other)
+                        : edit.AvailableInventory.First(x => x.InventoryKey == line.InventoryKey);
+                    change.Lines.Add(new()
+                    {
+                        InventoryKey = option.InventoryKey,
+                        BinsRun = line.BinsRun,
+                        PackingMode = "Automatic",
+                        CanonicalFingerprint = option.CanonicalFingerprint
+                    });
+                }
+                Assert.Null(await service.UpdateActualRunAsync(run.Id, change, principal, default));
+                var snapshot = await f.Snapshot();
+                Assert.Null(await service.UpdateActualRunAsync(run.Id, change, principal, default));
+                Assert.Equal(snapshot, await f.Snapshot());
+            }
+            entries = await db.BinsRunEntries.AsNoTracking().Where(b => !b.IsReversed
+                && b.TransactionType == ActualRunTransactionTypes.Depletion).ToArrayAsync();
+            allocations = await InventoryEvidenceLoader.ReadPackingAsync(db, entries.Select(b => b.InventoryAdjustmentId), default);
+            Assert.Equal([(990L, 19)], Parts(17));
+            Assert.Equal(19, entries.Where(b => b.ActualRunId == original.ActualRunId).Sum(b => b.BinsRun));
+            var previousRun = await db.ActualRuns.AsNoTracking().SingleAsync(x => x.Id == original.ActualRunId);
+            Assert.Equal((ActualRunStatuses.Active, 3), (previousRun.Status, previousRun.CurrentRevisionNumber));
+            Assert.Equal(3, await db.RunExpectations.CountAsync(e => e.ActualRunId == previousRun.Id && e.TotalBins == 19));
+            var remaining = (await new InventoryAvailabilityResolver(new InventoryEvidenceLoader(db)).ResolveAsync(
+                new(9001, [Room]), new() { IncludePacking = true }, DateTimeOffset.UtcNow)).Positions.Single(p => p.Identity.GrowerLotId == B);
+            if (action == "MoveDate")
+            {
+                Assert.Equal([(990L, 25), (986L, 44), (950L, 11)], Parts(18));
+                Assert.Equal(61, remaining.AuthoritativeQuantity);
+            }
+            else
+            {
+                Assert.Equal(141, remaining.AuthoritativeQuantity);
+                Assert.Equal([(950L, 24), (956L, 24), (961L, 24), (986L, 44), (990L, 25)], remaining.Placements
+                    .GroupBy(p => p.ReceiptId).OrderBy(g => g.Key).Select(g => (g.Key, g.Sum(p => p.Quantity))).ToArray());
+            }
+            var active = entries.Where(e => e.ActualRunId == run.Id).ToArray();
+            Assert.Equal(action switch { "Cancel" => 0, "Remove" => 281, "Identity" => 80, _ => 361 }, active.Sum(e => e.BinsRun));
+            if (action == "Remove") Assert.Equal([1, 123, 157], active.Select(e => e.BinsRun).Order().ToArray());
+            if (action == "Identity") Assert.Equal(C, Assert.Single(active).GrowerLotId);
+            if (action == "Room") Assert.Equal(Other, active.Single(e => e.GrowerLotId == B).RoomId);
+            Assert.Equal(160, await db.RoomTreatmentApplicationSources.SumAsync(s => s.BinsTreated));
+            Assert.Equal(2, await db.Set<CropQc.Data.Exceptions.ExceptionEvent>().CountAsync(e => e.Kind == "AccountingRevisionQueued"));
+            Assert.Equal(2, await db.AuditLogs.CountAsync(a => a.Action == "AutomaticPackingRevision"));
+            Assert.Empty(remaining.ReplayDiagnostics);
+            return;
+        }
+        if (action == "Reduce")
         {
             var run = await db.ActualRuns.AsNoTracking().SingleAsync(r => r.RunAt == earlier.RunAt);
             var edit = await service.GetPageAsync(new()
@@ -533,6 +642,18 @@ public sealed class ActualRunPackingTests
         Assert.Equal(2, await db.ActualRunRevisions.CountAsync());
         Assert.False(await db.BinsRunEntries.AnyAsync(b => b.IsReversed));
         Assert.Equal(protectLater, await db.BinsRunEntries.AnyAsync(b => b.TreatmentSummarySnapshot!.StartsWith("Manual")));
+        if (protectLater)
+        {
+            var first = await db.ActualRuns.AsNoTracking().SingleAsync(r => r.RunAt == Packed.AddDays(8));
+            var cancel = new InventoryCommand(Guid.NewGuid().ToString("N"), InventoryCommandKind.CancelRun, 8000,
+                DateTimeOffset.UtcNow, "Keep manual choice", [], PhysicalParentId: first.Id, ExpectedParentVersion: first.ConcurrencyVersion);
+            Assert.Equal(InventoryCommandStatus.Committed, (await f.Execute(cancel)).Status);
+            Assert.Equal(3, await db.ActualRunRevisions.CountAsync());
+            Assert.Empty(await db.Set<CropQc.Data.Exceptions.ExceptionEvent>().ToArrayAsync());
+            var active = await db.BinsRunEntries.AsNoTracking().SingleAsync(b => !b.IsReversed && b.TransactionType == ActualRunTransactionTypes.Depletion);
+            Assert.Equal(19, active.BinsRun);
+            Assert.StartsWith("Manual", active.TreatmentSummarySnapshot);
+        }
     }
 
     [Fact]
@@ -550,7 +671,7 @@ public sealed class ActualRunPackingTests
             b with { ReceiptId = 2 }).Allocate(4, null, out _));
     }
 
-    internal static async Task Seed(CropQcDbContext db, bool december = false, bool chronology = false)
+    internal static async Task Seed(CropQcDbContext db, bool december = false, bool chronology = false, bool otherRoom = false)
     {
         var actor = await db.Users.SingleAsync(x => x.Id == 8000);
         actor.EmploymentFacility = "WP"; actor.EmploymentEffectiveAt = Start.AddDays(-1);
@@ -695,6 +816,11 @@ public sealed class ActualRunPackingTests
             {
                 var origin = Receive(lot, Room, amount, 1);
                 Segment(lot, Room, amount, 1, origin);
+            }
+            if (otherRoom)
+            {
+                var origin = Receive(B, Other, 80, 1);
+                Segment(B, Other, 80, 1, origin);
             }
             // Use explicit receipt keys so insertion order cannot choose the tie.
             foreach (var (receipt, appId, bins, step) in new[] { (961, 17, 24, 6), (956, 14, 24, 7),

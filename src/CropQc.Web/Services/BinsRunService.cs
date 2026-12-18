@@ -1201,7 +1201,7 @@ public sealed partial class BinsRunService(
             return "The cancellation request identifier is required.";
         }
         if (dbContext.CanonicalInventoryEnabled) return await ReverseCanonicalRunAsync(form.Id, form.ConcurrencyVersion, form.OperationKey, form.Reason, user,
-            CropQc.Shared.Inventory.InventoryCommandKind.CancelRun, JsonSerializer.Serialize(form), cancellationToken);
+            CropQc.Shared.Inventory.InventoryCommandKind.CancelRun, JsonSerializer.Serialize(form), cancellationToken, form);
 
         await using var transaction = await BeginTransactionIfSupportedAsync(cancellationToken);
         if (await dbContext.ActualRunRevisions.AsNoTracking().AnyAsync(x => x.OperationKey == form.OperationKey, cancellationToken))
