@@ -37,6 +37,11 @@ public sealed partial class InventoryCommandExecutor(IDbContextFactory<CropQcDbC
     {
         command = command with { EffectiveAt = command.EffectiveAt.ToUniversalTime() };
         var key = command.OperationKey;
+        if (command.Kind is InventoryCommandKind.Dump or InventoryCommandKind.ReviseRun
+            or InventoryCommandKind.CancelRun or InventoryCommandKind.ReverseRunEntry
+            or InventoryCommandKind.LegacyDump or InventoryCommandKind.ReviseLegacyDump
+            or InventoryCommandKind.ReverseDepletion || (!command.Lines.IsDefault && command.Lines.Any(l => l.Packing != null)))
+            return new(InventoryCommandStatus.Blocked, key, "Packing is paused for recovery.", []);
         if (string.IsNullOrWhiteSpace(key) || key.Length > 60 || command.ActorId <= 0 || !Enum.IsDefined(command.Kind)
             || string.IsNullOrWhiteSpace(command.Reason) || command.Lines.IsDefault
             || command.Lines.IsEmpty && command.Kind is not (InventoryCommandKind.ReceiveStock or InventoryCommandKind.ActivateReceiptInventory or InventoryCommandKind.ReverseLoss or InventoryCommandKind.CancelRun or InventoryCommandKind.ReverseRunEntry or InventoryCommandKind.ReverseDepletion
