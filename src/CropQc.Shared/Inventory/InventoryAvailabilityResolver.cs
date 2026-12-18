@@ -199,6 +199,7 @@ public sealed class InventoryAvailabilityResolver(IInventoryEvidenceLoader loade
             Block(InventoryBlockerCode.MissingReceiptProvenance, "No disjoint current slice proves the selected receipt's surviving quantity.");
         if (requirements.TreatmentSignature is not null && eligibleSlices.Length == 0 && e.AuthoritativeQuantity > 0)
             Block(InventoryBlockerCode.SelectedTreatmentUnavailable, "The selected treatment is not a proven current slice.");
+        if (e.OriginIssueCode != null) Block(InventoryBlockerCode.UnverifiedOrigin, e.OriginIssueCode);
         var available = blockers.Count == 0
             ? Math.Min(Math.Max(0, e.AuthoritativeQuantity - e.CommittedQuantity),
                 requirements.RequireKnownTreatment || requirements.RequireExactReceipt || requirements.TreatmentSignature is not null

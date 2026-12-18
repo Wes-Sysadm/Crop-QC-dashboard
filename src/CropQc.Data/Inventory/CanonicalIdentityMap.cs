@@ -19,7 +19,7 @@ internal sealed class CanonicalIdentityMap(IReadOnlyList<InventoryIdentityCorrec
         var rows = await db.InventoryIdentityCorrections.AsNoTracking().Where(x => x.IsActive && x.IsComplete
             && (x.CorrectedReceiptId == null || receipts.Contains(x.CorrectedReceiptId.Value)))
             .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).Take(InventoryEvidenceLoader.MaximumEvidenceRowsPerTable + 1).ToListAsync(ct);
-        if (rows.Count > InventoryEvidenceLoader.MaximumEvidenceRowsPerTable) throw new InvalidOperationException("Identity correction evidence exceeds the safe bound.");
+        if (rows.Count > InventoryEvidenceLoader.MaximumEvidenceRowsPerTable) throw new OriginEvidenceLimitException("Identity correction evidence exceeds the safe bound.");
         if (rows.Count == 0) return new(rows, new Dictionary<int, GrowerLot>(), new Dictionary<int, FruitProfile>());
         var growerIds = rows.Select(x => x.TargetGrowerLotId).Distinct().ToArray();
         var profileIds = rows.Select(x => x.TargetFruitProfileId).Distinct().ToArray();

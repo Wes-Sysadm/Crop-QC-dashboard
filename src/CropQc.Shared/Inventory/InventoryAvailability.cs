@@ -23,7 +23,7 @@ public enum InventoryBlockerCode
 {
     NegativeAuthoritativeBalance, ConflictingIdentity, UnknownTreatment, MixedTreatmentAmbiguity,
     MissingReceiptProvenance, InvalidCustody, UnsupportedHistoricalEvidence, StaleRead,
-    HistoricalSnapshotUnavailable, SelectedTreatmentUnavailable, MissingInventoryOrigin
+    HistoricalSnapshotUnavailable, SelectedTreatmentUnavailable, MissingInventoryOrigin, UnverifiedOrigin
 }
 [JsonConverter(typeof(JsonStringEnumConverter<ProjectionExclusionReason>))]
 public enum ProjectionExclusionReason { Depleted, DuplicateStatusAlias, ConsumedHistoricalRepresentation, UnprovenProjection, StaleHistoricalPool }
@@ -31,7 +31,10 @@ public enum ProjectionExclusionReason { Depleted, DuplicateStatusAlias, Consumed
 public enum NormalizationCandidateKind { RetireDuplicate, ReconcileHistoricalPool }
 
 public sealed record InventoryScope(int? WarehouseId, ImmutableArray<int> RoomIds,
-    InventoryCustody Custody = InventoryCustody.Room, long? CustodyRecordId = null);
+    InventoryCustody Custody = InventoryCustody.Room, long? CustodyRecordId = null)
+{
+    public bool VerifyOrigins { get; init; }
+}
 
 // Requirements can constrain eligibility; they cannot supply or override a quantity.
 public sealed record InventoryOperationRequirements(bool RequireKnownTreatment = true,
@@ -161,6 +164,7 @@ public sealed record InventoryPositionEvidence(InventoryIdentity Identity, Inven
     bool HistoricalSnapshotUnavailable = false, ImmutableArray<InventoryEvidenceReference> IdentityCorrections = default,
     ImmutableArray<InventoryCustodyAllocation> CustodyAllocations = default)
 {
+    public string? OriginIssueCode { get; init; }
     // Preserve the complete ledger for origin checks and fingerprints. Only
     // certified zero-net closures and validated compensation pairs leave replay.
     public bool ExcludedFromReplay(long id) => ClosedLedgerIds.Contains(id) || CompensatedLedgerIds.Contains(id);

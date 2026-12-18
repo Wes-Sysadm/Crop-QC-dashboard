@@ -56,8 +56,8 @@
   {
     "Path": "src/CropQc.Data/CropQcDbContext.cs",
     "Classification": "Physical write boundary",
-    "Reason": "Reviewed additive partial model configuration. Existing canonical write capability and SaveChanges interception remain unchanged.",
-    "Sha256": "A234C78D9435BE900BD46610A91FA9E8C4D73D232CB630F912803D7A2DC336C5"
+    "Reason": "Register only additive exception history tables. No physical entity changes or modification of the canonical transaction gate.",
+    "Sha256": "1656E8B10A091FCEEC5C208D7DE753834C2776FD3502BD2019FB00429202C3C2"
   },
   {
     "Path": "src/CropQc.Data/Inventory/CanonicalBaselinePreview.cs",
@@ -68,8 +68,8 @@
   {
     "Path": "src/CropQc.Data/Inventory/CanonicalIdentityMap.cs",
     "Classification": "Nonphysical or read-only",
-    "Reason": "Read-only identity overlay. Optional recorded-time cutoff is used only by historical restoration readiness; existing current-writer calls retain their behavior. No SaveChanges or physical capability.",
-    "Sha256": "3B496DD1017672EB251DB2F9D456D75FB3B8E2F7D410801C111FB1C7C701FD65"
+    "Reason": "Read-only identity overlay. Optional recorded-time cutoff is used only by historical restoration readiness; existing current-writer calls retain their behavior. No SaveChanges or physical capability. The same row cap now raises a typed limit exception for isolated origin rechecks. No change to identity resolution or writes.",
+    "Sha256": "A61FE94E2E3399BFBC2451A15C2DC96B57F5B6AB644C87F7ED8A9D656EF637A8"
   },
   {
     "Path": "src/CropQc.Data/Inventory/CanonicalProjectionFactory.cs",
@@ -92,8 +92,8 @@
   {
     "Path": "src/CropQc.Data/Inventory/InventoryCommandExecutor.cs",
     "Classification": "Canonical infrastructure",
-    "Reason": "Route reconciliation under the existing serializable writer fence and Admin checks. Preserve the command clock and microsecond comparisons for restoration.",
-    "Sha256": "CAF8836BCCB4A524C46A2D34916CBEAD44C9DBCF5A2121A6770E366C0C75791F"
+    "Reason": "Keep final source proof in the transaction. Record structured known rejections only after transaction disposal. No retry or physical writer in the recorder.",
+    "Sha256": "A8F1E2C6304B4A8E59F206E8AA0C966FDDC201920504AF740D2964B13CB1DACF"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryCommandManualStock.cs",
@@ -206,14 +206,14 @@
   {
     "Path": "src/CropQc.Data/Inventory/InventoryEvidenceLoader.cs",
     "Classification": "Nonphysical or read-only",
-    "Reason": "Read-only enrichment preserves the closed-history proof, room compensation evidence, custody links, placements and packing audits in the current watermark.",
-    "Sha256": "5A8B53DA2218939D208EE6C2B0D87FEA405C774932B8A1AA5BB788858C373255"
+    "Reason": "Opt-in batched origin checks run inside the same read snapshot. Existing custody, compensation and replay evidence is preserved.",
+    "Sha256": "D8A261A6CE3D2DC2FC0642C8747CC6A2F1012561B2322C56E1BE0657258E818C"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryOriginGuard.cs",
     "Classification": "Nonphysical or read-only",
-    "Reason": "Reviewed read-only proof of immutable reconciled original debit through applied debit and facility placement through funded hold. Both historical placement and source identities follow receipt-specific correction mapping; other origin safeguards retained. Reviewed bounded early exits: proof tables are queried only when loaded authoritative event kinds or held records require them; existing reconciliation proof remains mandatory.",
-    "Sha256": "282C6BE4A207E6DA1F3BC6A59F1775DF56EF2087AC455AF69B8822DEAA55162F"
+    "Reason": "Read-only validation shared with packing preview. Retain historical custody and compensation checks. Require an audited initial increase and a separately funded, paired transfer before permitting intervening withdrawal evidence. Retry only failed bounded batches as smaller sets of whole positions under unchanged limits. No partial graph grants eligibility.",
+    "Sha256": "E70AEB198216761D0EE6D8C96AE694ED49B9FDEB65644BCB599C141FE1C439CE"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryReceiptAvailability.cs",
@@ -278,8 +278,8 @@
   {
     "Path": "src/CropQc.Shared/Inventory/InventoryAvailabilityResolver.cs",
     "Classification": "Nonphysical or read-only",
-    "Reason": "Read-only resolver retains validated arrival ancestry, excludes both proved zero-net histories and exposes current packing evidence.",
-    "Sha256": "E7F629C18992241FA3A6D720814D7F195B60BD84FB5AC56A638E36F503A814DE"
+    "Reason": "Pure projection adds a verified-origin blocker before computing availability. Does not change authoritative quantity, custody, treatment or physical writing.",
+    "Sha256": "C9EFA2A8D3D1A3EA585407CA1DF528218D288778859FAAEA5CF8BAC7FB969388"
   },
   {
     "Path": "src/CropQc.Shared/Inventory/InventoryEventReplay.cs",
@@ -308,8 +308,8 @@
   {
     "Path": "src/CropQc.Web/Program.cs",
     "Classification": "Host/CLI dispatch",
-    "Reason": "Host/CLI dispatch registers resource authorization for ADR-011 sample edits. All physical receipt edits still require Receipts Admin. Global canonical mode, maintenance entry points, physical fences and startup behavior unchanged.",
-    "Sha256": "87BAAAF67FCEC93010B807C70BF0D7F0B90FF1DAC0F4AB8EFE44F249FB92AA36"
+    "Reason": "Opt-in exception recorder registration only. Existing physical authorization, CLI dispatch and canonical activation remain unchanged.",
+    "Sha256": "AAB82BC4B9550A7F989F358C9322B030926E46CFB1055D98E1AA7591797CF525"
   },
   {
     "Path": "src/CropQc.Web/Services/ActualRun3ReportingIdentityCorrectionService.cs",
@@ -338,8 +338,8 @@
   {
     "Path": "src/CropQc.Web/Services/BinsRunService.Canonical.cs",
     "Classification": "Canonical service adapter",
-    "Reason": "Builds typed intent from canonical evidence and calls executor; metadata-only participants do not gain the physical capability.",
-    "Sha256": "100ED384AC2EACBDE47290542A4A37053E51CDEC5077FD948CF6F5CA054BA33E"
+    "Reason": "Check origin before packing selection. Keep held quantities visible and validate the submitted fingerprint. No physical writes outside the existing executor.",
+    "Sha256": "974AF4F482CBCF3C52B4AB2734B258A6A7B367FFD314D11B69750AD32797F71A"
   },
   {
     "Path": "src/CropQc.Web/Services/BinsRunService.cs",

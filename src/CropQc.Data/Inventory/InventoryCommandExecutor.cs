@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using CropQc.Data.Entities;
+using CropQc.Data.Exceptions;
 using CropQc.Shared.Inventory;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -20,11 +21,15 @@ public interface IInventoryCommandObserver
 /// <summary>Dormant engine: no Web/API operational caller is registered or migrated in Phase 2.</summary>
 public sealed partial class InventoryCommandExecutor(IDbContextFactory<CropQcDbContext> contexts,
     IInventoryCommandObserver? observer = null, ICanonicalRunExpectationWriter? runExpectations = null, ILogger<InventoryCommandExecutor>? logger = null,
-    TimeProvider? clock = null) : IInventoryCommandExecutor
+    TimeProvider? clock = null, IExceptionRecorder? exceptions = null) : IInventoryCommandExecutor
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private sealed class Rejection(InventoryCommandStatus status, string message) : Exception(message)
-    { public InventoryCommandStatus Status { get; } = status; }
+    private sealed class Rejection(InventoryCommandStatus status, string message,
+        Dictionary<InventoryPositionEvidence, OriginFailure>? origins = null) : Exception(message)
+    {
+        public InventoryCommandStatus Status { get; } = status;
+        public Dictionary<InventoryPositionEvidence, OriginFailure>? Origins { get; } = origins;
+    }
     private static void Require(bool condition, string message, InventoryCommandStatus status = InventoryCommandStatus.Blocked)
     { if (!condition) throw new Rejection(status, message); }
 
@@ -96,8 +101,9 @@ public sealed partial class InventoryCommandExecutor(IDbContextFactory<CropQcDbC
                         "Duplicate treatment slice in a command.", InventoryCommandStatus.InvalidIntent);
                     resolved.Add((line, e!, r));
                 }
-                var originFailure = await InventoryOriginGuard.ValidateAsync(db, resolved.Select(x => x.Evidence), readAt, cancellationToken);
-                Require(originFailure == null, originFailure ?? "Inventory origin validation failed.");
+                var failures = await InventoryOriginGuard.InspectAsync(db, resolved.Select(x => x.Evidence), readAt, cancellationToken);
+                if (failures.Count != 0)
+                    throw new Rejection(InventoryCommandStatus.Blocked, failures.Values.First().Detail, failures);
                 var factory = new CanonicalProjectionFactory(db, command.OperationKey);
                 foreach (var source in resolved.Where(x => x.Line.Destination != null))
                 {
@@ -180,7 +186,15 @@ public sealed partial class InventoryCommandExecutor(IDbContextFactory<CropQcDbC
                     if (attempt < 3) continue; // fresh DbContext and COMPLETE intent on retry
                     return new(InventoryCommandStatus.RetryRequired, key, "Concurrent command; refresh or retry the same intent.", [], attempt);
                 }
-                if (ex is Rejection rejection) return new(rejection.Status, key, rejection.Message, [], attempt);
+                if (ex is Rejection rejection)
+                {
+                    if (exceptions != null && rejection.Origins != null)
+                        await RecordOriginFailuresAsync(command, rejection.Origins);
+                    return new(rejection.Status, key, rejection.Message, [], attempt)
+                    {
+                        OriginIssueCode = rejection.Origins?.Values.FirstOrDefault()?.Code
+                    };
+                }
                 if (ex is DbUpdateConcurrencyException) return new(InventoryCommandStatus.Stale, key, "Entity version changed.", [], attempt);
                 if (ex is InvalidOperationException)
                 {

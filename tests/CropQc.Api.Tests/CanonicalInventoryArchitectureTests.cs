@@ -28,7 +28,7 @@ public sealed class CanonicalInventoryArchitectureTests(ITestOutputHelper output
         foreach (var file in Directory.EnumerateFiles(path, "InventoryCommand*.cs"))
             Assert.DoesNotContain("Destination evidence is not proven; no stock may be merged into it.", File.ReadAllText(file));
         var executor = File.ReadAllText(Path.Combine(path, "InventoryCommandExecutor.cs"));
-        Assert.Contains("InventoryOriginGuard.ValidateAsync", executor);
+        Assert.Contains("InventoryOriginGuard.InspectAsync", executor);
         Assert.Contains("ValidateDestinationsAsync", executor);
         var destination = File.ReadAllText(Path.Combine(path, "InventoryCommandDestination.cs"));
         Assert.Contains("InventoryDestinationAdmission.Assess", destination);

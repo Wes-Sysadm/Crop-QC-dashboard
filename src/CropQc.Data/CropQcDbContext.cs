@@ -263,6 +263,7 @@ public sealed partial class CropQcDbContext(DbContextOptions<CropQcDbContext> op
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        Exceptions.ExceptionModel.Configure(modelBuilder);
         ConfigureReceiptRoomReconciliation(modelBuilder);
         modelBuilder.Entity<ReceiptCustodyAcknowledgment>(entity =>
         {

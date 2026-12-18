@@ -77,10 +77,11 @@ internal static class CanonicalInventoryWriteGuard
 
 public static class CanonicalInventoryServices
 {
-    public static IServiceCollection AddCanonicalInventoryCommands(this IServiceCollection services, bool enabled)
+    public static IServiceCollection AddCanonicalInventoryCommands(this IServiceCollection services, bool enabled, bool captureExceptions = false)
     {
         services.AddSingleton(new CanonicalInventoryMode(enabled));
         services.AddScoped<IDbContextFactory<CropQcDbContext>, CommandContextFactory>();
+        if (captureExceptions) services.AddScoped<Exceptions.IExceptionRecorder, Exceptions.ExceptionRecorder>();
         services.AddScoped<InventoryCommandExecutor>();
         services.AddScoped<IInventoryCommandExecutor, ActivatedExecutor>();
         services.AddScoped<CanonicalReceivingService>();
