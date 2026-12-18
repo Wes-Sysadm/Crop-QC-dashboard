@@ -32,7 +32,7 @@ public sealed partial class InventoryCommandExecutor
     }
 
     private async Task<ImmutableArray<InventoryCommandEffect>> ReviseRunAsync(CropQcDbContext db, CanonicalProjectionFactory factory,
-        InventoryCommand c, DateTimeOffset now, int attempt, CancellationToken ct)
+        InventoryCommand c, DateTimeOffset now, int attempt, List<string> summaries, CancellationToken ct)
     {
         Require(c.PhysicalParentId > 0 && c.Run != null && c.ExpectedParentVersion != null && c.Lines.Length > 0,
             "Run correction needs the current revision, facility and replacement allocations.");
@@ -64,7 +64,7 @@ public sealed partial class InventoryCommandExecutor
                     return l with { Source = l.Source with { ExpectedFingerprint = e.Watermark.Fingerprint, ExpectedVersions = e.Watermark.Versions } };
                 })]
             };
-            rebookings = await PrepareChronologyAsync(db, factory, replacement, now, attempt, ct);
+            rebookings = await PrepareChronologyAsync(db, factory, replacement, now, attempt, ct, preview);
         }
         var inputs = new List<(InventoryCommandLine Line, InventoryPositionEvidence Evidence, InventoryAvailabilityResult Result)>();
         foreach (var line in c.Lines)
@@ -84,7 +84,7 @@ public sealed partial class InventoryCommandExecutor
         var run = await db.ActualRuns.SingleAsync(x => x.Id == c.PhysicalParentId, ct);
         var revision = await db.ActualRunRevisions.SingleAsync(x => x.ActualRunId == run.Id && x.IsCurrent, ct);
         var consumed = await ApplyAsync(db, factory, c with { Kind = InventoryCommandKind.Dump }, inputs, now, attempt, ct, run, revision);
-        await CompleteChronologyAsync(db, factory, replacement, rebookings, now, attempt, ct);
+        summaries.AddRange(await CompleteChronologyAsync(db, factory, replacement, rebookings, now, attempt, ct));
         return restored.AddRange(consumed);
     }
 

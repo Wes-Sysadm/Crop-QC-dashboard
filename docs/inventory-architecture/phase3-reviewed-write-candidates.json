@@ -9,7 +9,7 @@
     "Path": "src/CropQc.Data/Inventory/InventoryCommandChronology.cs",
     "Classification": "Canonical infrastructure",
     "Reason": "Private executor participant uses the existing linked run compensation and allocation methods. Recheck stock, original method, reporting locks, final replay and treatment before the sole transaction commits.",
-    "Sha256": "2858EF1876C97377887DD7C5A89FFC6639401F9A52542ECCA88F5CD182614A8D"
+    "Sha256": "1E592675709EB1547DB5CE34037602A7A941D3A8783358223F6A9D60D8F4279C"
   },
   {
     "Reason": "Reviewed read-only categories and held quantities derived from funded ledger relationships. Invalid proof blocks readiness; legacy movement allowlist not broadened.",
@@ -105,7 +105,7 @@
     "Path": "src/CropQc.Data/Inventory/InventoryCommandExecutor.cs",
     "Classification": "Canonical infrastructure",
     "Reason": "Keep final origin checks. Validate fingerprints before linked accounting compensation and reload inside the same Serializable command. Commit the audit and idempotency key together.",
-    "Sha256": "8243125D999B4F35EDD328E5B6DFCF24A9FE4155684DD61F86DDD41BC25D2551"
+    "Sha256": "27A8BCBAFF69CA541A2C5DA7030C6C5710EDEFE2AEF328780FEA6D589403CFA1"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryCommandManualStock.cs",
@@ -195,7 +195,7 @@
     "Path": "src/CropQc.Data/Inventory/InventoryCommandRunRevisions.cs",
     "Classification": "Canonical infrastructure",
     "Reason": "Restore the exact current revision after validating its preview. Revalidate dependent automatic packing before applying a revised run and independently verify its effects.",
-    "Sha256": "A421DF57F249C3559962A96CBAC1D7BEE22A7503680A10C59341C2BF82F8A130"
+    "Sha256": "19C3737E172B13659BCA7EDCA934346EF795A77EA070F5B520C00C6DB98F14EA"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryCommandTransitEdits.cs",

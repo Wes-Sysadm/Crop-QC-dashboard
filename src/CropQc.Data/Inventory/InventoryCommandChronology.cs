@@ -15,7 +15,8 @@ public sealed partial class InventoryCommandExecutor
     // Restore linked accounting in reverse order inside the caller's Serializable transaction.
     // No cancellation, independent commit, redating or new inventory origin.
     private async Task<List<Rebooking>> PrepareChronologyAsync(CropQcDbContext db, CanonicalProjectionFactory factory,
-        InventoryCommand command, DateTimeOffset now, int attempt, CancellationToken ct)
+        InventoryCommand command, DateTimeOffset now, int attempt, CancellationToken ct,
+        IReadOnlyDictionary<string, InventoryRunCorrectionPosition>? corrections = null)
     {
         var plans = new List<Rebooking>();
         if (command.Kind != InventoryCommandKind.Dump || !command.Lines.Any(l => l.Packing != null)) return plans;
@@ -43,7 +44,13 @@ public sealed partial class InventoryCommandExecutor
             var error = plan.Allocate(group.Sum(l => l.Quantity), manual
                 ? group.GroupBy(l => l.TreatmentSignature).ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity)) : null, out var expected);
             Require(error == null, error ?? PackingPlan.Mismatch);
-            if (!expected.Any(p => position.Placements.Where(p.Matches).Sum(q => q.Quantity) < p.Quantity)) continue;
+            // A correction can release a newer placement even when the replacement
+            // fits surviving stock. Revisit the later allocation in both directions.
+            var previousPosition = corrections?.GetValueOrDefault(position.PositionKey);
+            var released = previousPosition != null && previousPosition.Placements
+                .Skip(previousPosition.Current.Placements.Length).Any(old =>
+                    expected.Where(old.Matches).Sum(q => q.Quantity) < old.Quantity);
+            if (!released && !expected.Any(p => position.Placements.Where(p.Matches).Sum(q => q.Quantity) < p.Quantity)) continue;
             Require(!e.Applications.Any(a => a.AppliedAt > command.EffectiveAt || a.ReversedAt > command.EffectiveAt),
                 $"Lot {e.Identity.Lot} has an intervening treatment. Review its original membership.");
             affected.UnionWith(later.Select(l => l.Id));
@@ -79,6 +86,7 @@ public sealed partial class InventoryCommandExecutor
                 PhysicalParentId: run.Id, ExpectedParentVersion: run.ConcurrencyVersion);
             plans.Add(new(run, previous, revision, entries, original));
         }
+        await Stage("ChronologyPlanned", db, attempt, ct);
         foreach (var item in plans.AsEnumerable().Reverse())
             await ReverseRunAsync(db, factory, item.Revision, now, attempt, ct);
         await Stage("ChronologyRestored", db, attempt, ct);
