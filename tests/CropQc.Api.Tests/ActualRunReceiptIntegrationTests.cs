@@ -49,7 +49,12 @@ public sealed partial class HistoricalReceiptReconciliationTests
         var arrival = Assert.Single(initial.Placements);
         Assert.Equal(100000, arrival.ReceiptId);
         // Reclassification proves receipt membership but is not a physical arrival.
-        if (correctIdentity) Assert.Null(arrival.First);
+        if (correctIdentity)
+        {
+            Assert.Null(arrival.First);
+            Assert.Null(arrival.Last);
+            Assert.Null(arrival.LedgerId);
+        }
         else if (mode == "Place")
         {
             Assert.True(arrival.First >= beforeCorrection);

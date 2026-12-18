@@ -152,7 +152,9 @@ public sealed record PackingPlan(ImmutableArray<PackingTier> Tiers)
         {
             if (remaining == 0) break;
             var groups = tier.Portions.GroupBy(p => p.Signature).ToArray();
-            if (manual == null && tier.Portions.Any(p => p.First == null || p.Last == null)) return Unordered;
+            // A sole proven treatment pool needs no ordering decision. Keep its
+            // unknown placement and ancestry null after an identity correction.
+            if (manual == null && groups.Length > 1 && tier.Portions.Any(p => p.First == null || p.Last == null)) return Unordered;
             if (manual == null && groups.Length > 1 && remaining < tier.Portions.Sum(p => p.Quantity)) return Unordered;
             foreach (var group in groups)
             {

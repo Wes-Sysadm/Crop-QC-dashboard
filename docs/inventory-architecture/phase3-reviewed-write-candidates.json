@@ -290,8 +290,8 @@
   {
     "Path": "src/CropQc.Shared/Inventory/InventoryAvailabilityResolver.cs",
     "Classification": "Nonphysical or read-only",
-    "Reason": "Pure projection adds a verified-origin blocker before computing availability. Does not change authoritative quantity, custody, treatment or physical writing.",
-    "Sha256": "62D686339526E82A8D5099497E6C67BA09815015295906920708EA9DB942838F"
+    "Reason": "Read-only origin and placement projection. Unknown physical arrivals carry no ordering ledger key. Does not change authoritative quantity, custody, treatment or physical writing.",
+    "Sha256": "79351D2908BD4E17DD15040F68E7793951E9EE91902966B2ED76F334242260A3"
   },
   {
     "Path": "src/CropQc.Shared/Inventory/InventoryEventReplay.cs",
