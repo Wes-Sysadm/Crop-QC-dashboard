@@ -45,11 +45,18 @@ public sealed partial class InventoryEvidenceLoader(CropQcDbContext db) : IInven
         }
         try
         {
-            return scope.Custody == InventoryCustody.Room
+            var batch = scope.Custody == InventoryCustody.Room
                 ? await LoadRoomsAsync(scope, asOf, consistency, cancellationToken)
                 : scope.Custody == InventoryCustody.ReceiptHeld
                     ? await LoadReceiptHeldAsync(scope, asOf, consistency, cancellationToken)
                     : await LoadCustodyAsync(scope, asOf, consistency, cancellationToken);
+            if (!scope.VerifyOrigins) return batch;
+            var issues = await InventoryOriginGuard.InspectAsync(db, batch.Positions, asOf, cancellationToken);
+            return batch with
+            {
+                Positions = [.. batch.Positions.Select(p => issues.TryGetValue(p, out var issue)
+                    ? p with { OriginIssueCode = issue.Code } : p)]
+            };
         }
         finally
         {

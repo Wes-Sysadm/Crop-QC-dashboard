@@ -1,9 +1,16 @@
 using System.Text.Json;
 using CropQc.Data.Entities;
+using CropQc.Data.Exceptions;
 using CropQc.Shared.Inventory;
 using Microsoft.EntityFrameworkCore;
 
 namespace CropQc.Data.Inventory;
+
+internal sealed record OriginFailure(string Code, string Detail, long? LedgerId = null, int? WarehouseId = null,
+    long? ReceiptId = null, int? Arrival = null, int? Recorded = null)
+{
+    public IReadOnlyList<AffectedRecord> Records { get; init; } = [];
+}
 
 /// <summary>Read-only validation of the single origin/custody chain before a
 /// command consumes inventory. Neither projection counts nor treatment labels
@@ -12,11 +19,15 @@ internal static class InventoryOriginGuard
 {
     internal static async Task<string?> ValidateAsync(CropQcDbContext db,
         IEnumerable<InventoryPositionEvidence> sources, DateTimeOffset asOf, CancellationToken ct, bool includeEmptyHistory = false)
+        => (await InspectAsync(db, sources, asOf, ct, includeEmptyHistory)).Values.FirstOrDefault()?.Detail;
+
+    internal static async Task<Dictionary<InventoryPositionEvidence, OriginFailure>> InspectAsync(CropQcDbContext db,
+        IEnumerable<InventoryPositionEvidence> sources, DateTimeOffset asOf, CancellationToken ct, bool includeEmptyHistory = false)
     {
+        var issues = new Dictionary<InventoryPositionEvidence, OriginFailure>();
         var selected = sources.Where(x => x.AuthoritativeQuantity > 0 || includeEmptyHistory && !x.Ledger.IsDefaultOrEmpty).ToArray();
         var initialIds = selected.SelectMany(x => x.Ledger).Select(x => x.Id).Distinct().ToArray();
-        if (selected.Length == 0) return null;
-        if (initialIds.Length == 0) return "No recorded origin/custody ledger events support the selected inventory.";
+        if (selected.Length == 0) return issues;
         var all = (await Read(db.RoomInventoryAdjustments.AsNoTracking().Where(x => initialIds.Contains(x.Id)), ct)).ToDictionary(x => x.Id);
         var legacyReconciliations = await Read(db.InventoryIdentityCorrections.AsNoTracking().Where(x => x.IsActive && x.IsComplete
             && x.SourceGrowerLotId == null && x.CorrectedReceiptId == null && x.CreatedAt <= asOf), ct);
@@ -24,7 +35,7 @@ internal static class InventoryOriginGuard
             .Where(x => x.Scope != null).ToArray();
         for (var depth = 0; ; depth++)
         {
-            if (depth == 32) return "Inventory origin chain exceeds the supported 32-step evidence bound.";
+            if (depth == 32) return Bound("Inventory origin chain exceeds the supported 32-step evidence bound.");
             var growers = all.Values.Select(x => x.GrowerLotId ?? -1).Where(x => x != -1).Distinct().ToArray();
             var receipts = all.Values.Select(x => x.ReceiptId ?? -1).Where(x => x != -1).Distinct().ToArray();
             var transfers = all.Values.Select(x => x.RoomTransferId ?? -1).Where(x => x != -1).Distinct().ToArray();
@@ -54,7 +65,7 @@ internal static class InventoryOriginGuard
                     && legacyProfiles.Contains(x.FruitProfileId ?? -1) && legacyLots.Contains(x.LotNumber.Trim().ToUpper()))), ct);
             var changed = false;
             foreach (var row in expanded) changed |= all.TryAdd(row.Id, row);
-            if (all.Count > InventoryEvidenceLoader.MaximumEvidenceRowsPerTable) return "Inventory origin evidence exceeds the safe row bound.";
+            if (all.Count > InventoryEvidenceLoader.MaximumEvidenceRowsPerTable) return Bound("Inventory origin evidence exceeds the safe row bound.");
             if (!changed) break;
         }
         var receiptIds = all.Values.Where(x => x.ReceiptId != null).Select(x => x.ReceiptId!.Value)
@@ -100,20 +111,68 @@ internal static class InventoryOriginGuard
             && !reconciliationMovementParents.Contains(x.Change.Id)
             && x.Scope!.IsProven(x.Change, all.Values.ToArray(), reconciliationAudits.Where(a => a.EntityKey == x.Change.Id.ToString()).ToArray(), asOf))
             .Select(x => x.Scope!).ToArray();
-        var memo = new Dictionary<long, bool>();
+        var editLots = all.Values.Where(x => x.AdjustmentType == "ReceiptEdit").Select(x => x.GrowerLotId).ToHashSet();
+        var transferIds = all.Values.Where(x => editLots.Contains(x.GrowerLotId) && x.RoomTransferId != null)
+            .Select(x => x.RoomTransferId!.Value).Distinct().ToArray();
+        var parents = transferIds.Length == 0 ? [] : await Read(db.RoomTransfers.AsNoTracking().Where(x => transferIds.Contains(x.Id)
+            || transferIds.Contains(x.ReversesRoomTransferId ?? -1) || transferIds.Contains(x.CorrectsRoomTransferId ?? -1)), ct);
+        var movements = transferIds.Length == 0 ? [] : await Read(db.TreatmentLineageMovements.AsNoTracking()
+            .Where(x => transferIds.Contains(x.RoomTransferId ?? -1)).Select(x => x.RoomTransferId).Distinct(), ct);
+        var byRoom = all.Values.ToLookup(x => (x.WarehouseId, x.RoomId));
+        var byReceipt = all.Values.ToLookup(x => x.ReceiptId);
+        var byParent = all.Values.ToLookup(Parent);
+        var memo = new Dictionary<long, OriginFailure?>();
         var visiting = new HashSet<long>();
-        string? failure = null;
-        foreach (var row in initialIds.Select(id => all[id]).OrderBy(x => x.CreatedAt).ThenBy(x => x.Id))
-            if (!Validate(row)) return failure ?? $"Ledger {row.Id}: the recorded origin/custody chain is incomplete.";
-        return null;
+        OriginFailure? failure = null;
+        foreach (var position in selected)
+        {
+            ct.ThrowIfCancellationRequested();
+            failure = null;
+            if (position.Ledger.IsDefaultOrEmpty || position.Ledger.Any(l => !all.ContainsKey(l.Id)))
+                failure = new("OriginMissing", "No complete origin/custody ledger supports the selected inventory.");
+            else
+                foreach (var row in position.Ledger.Select(l => all[l.Id]).OrderBy(x => x.CreatedAt).ThenBy(x => x.Id))
+                    if (!Validate(row)) break;
+            if (failure != null) issues[position] = failure;
+        }
+        return issues;
+
+        Dictionary<InventoryPositionEvidence, OriginFailure> Bound(string detail) =>
+            selected.Distinct().ToDictionary(p => p, _ => new OriginFailure("OriginBound", detail));
 
         bool Validate(RoomInventoryAdjustment row)
         {
-            if (memo.TryGetValue(row.Id, out var known)) return known;
-            if (!visiting.Add(row.Id)) return Fail(row, "custody cycle has no earlier authorized origin");
+            if (memo.TryGetValue(row.Id, out var known))
+            {
+                failure ??= known;
+                return known == null;
+            }
+            if (!visiting.Add(row.Id)) return Fail(row, "custody cycle has no earlier authorized origin", "CustodyCycle");
             var valid = row.ChangeAmount == 0 || (row.ChangeAmount < 0 ? Debit(row) : Credit(row));
             visiting.Remove(row.Id);
-            memo[row.Id] = valid;
+            if (!valid)
+            {
+                failure ??= new("OriginIncomplete", $"Ledger {row.Id}: the recorded origin/custody chain is incomplete.", row.Id, row.WarehouseId);
+                var links = new List<AffectedRecord>(failure.Records)
+                {
+                    new("Ledger", row.Id.ToString(), row.WarehouseId),
+                    new("Room", row.RoomId.ToString(), row.WarehouseId)
+                };
+                if (row.ReceiptId is long receipt && recordedReceipts.TryGetValue(receipt, out var source))
+                    links.Add(new("Receipt", receipt.ToString(), source.WarehouseId));
+                if (failure.Code == "ReceiptRevisionUnverified" && failure.LedgerId == row.Id)
+                {
+                    foreach (var edit in byReceipt[row.ReceiptId].Where(l => l.AdjustmentType == "ReceiptEdit"))
+                        links.Add(new("Ledger", edit.Id.ToString(), edit.WarehouseId));
+                    foreach (var audit in receiptAudits.Where(a => a.EntityKey == row.ReceiptId.ToString()))
+                        links.Add(new("Audit", audit.Id.ToString(), row.WarehouseId));
+                }
+                if (row.RoomTransferId is long transfer)
+                    links.Add(new("RoomTransfer", transfer.ToString(), null));
+                if (row.ActualRunId is long run) links.Add(new("ActualRun", run.ToString(), row.WarehouseId));
+                failure = failure with { Records = links };
+            }
+            memo[row.Id] = valid ? null : failure;
             return valid;
         }
 
@@ -124,10 +183,10 @@ internal static class InventoryOriginGuard
             // separate balance was checked against the recorded ledger/snapshot.
             // Physical withdrawals still use the reconciled shared pool.
             var reconcilesSourceAccount = reconciledPools.Any(pool => pool.CorrectionId == row.InventoryIdentityCorrectionId);
-            var prior = all.Values.Where(x => SamePosition(x, row) && Earlier(x, row)
+            var prior = byRoom[(row.WarehouseId, row.RoomId)].Where(x => SamePosition(x, row) && Earlier(x, row)
                 && (!reconcilesSourceAccount || SameIdentity(x, row))).ToArray();
             if (prior.Sum(x => (long)x.ChangeAmount) < -(long)row.ChangeAmount)
-                return Fail(row, "withdrawal exceeds custody established by earlier committed events");
+                return Fail(row, "withdrawal exceeds custody established by earlier committed events", "UnfundedWithdrawal");
             return prior.Where(x => x.ChangeAmount > 0).All(Validate);
         }
 
@@ -137,25 +196,25 @@ internal static class InventoryOriginGuard
             {
                 var held = facilityCustody.SingleOrDefault(h => h.Placements.Any(p => p.InventoryAdjustmentId == row.Id));
                 if (held == null || !ReceiptFacilityCustodyProof.Valid(held) || held.Movement.SourceSegment == null)
-                    return Fail(row, "placement lacks its funded facility-held allocation");
+                    return Fail(row, "placement lacks its funded facility-held allocation", "MissingFacilityAllocation");
                 var current = identityMap.Resolve(InventoryEvidenceLoader.SegmentIdentity(held.Movement.SourceSegment), held.Override.ReceiptId).Current;
                 var placed = identityMap.Resolve(new(row.CropYear, row.GrowerLotId, row.FruitProfileId,
                     row.LotNumber, row.LotNumber, "", "", null, ""), held.Override.ReceiptId).Current;
                 return current.CropYear == placed.CropYear && current.GrowerLotId == placed.GrowerLotId && current.FruitProfileId == placed.FruitProfileId
                     && current.Lot == placed.Lot && Validate(held.InventoryAdjustment)
-                    || Fail(row, "placement identity does not follow its held receipt origin");
+                    || Fail(row, "placement identity does not follow its held receipt origin", "PlacementIdentityMismatch");
             }
             if (row.AdjustmentType == "ReceiptAdd")
             {
                 if (row.ReceiptId is not long id || !recordedReceipts.TryGetValue(id, out var receipt) || receipt.IsTransferReceipt)
-                    return Fail(row, "missing ordinary receipt origin; transfer evidence cannot originate inventory");
-                if (all.Values.Count(x => x.ReceiptId == id && x.AdjustmentType == "ReceiptAdd") != 1)
-                    return Fail(row, $"receipt {id} has duplicate inventory origins");
+                    return Fail(row, "missing ordinary receipt origin; transfer evidence cannot originate inventory", "MissingReceiptOrigin");
+                if (byReceipt[id].Count(x => x.AdjustmentType == "ReceiptAdd") != 1)
+                    return Fail(row, $"receipt {id} has duplicate inventory origins", "DuplicateOrigin");
                 var first = revisions.Where(x => x.ReceiptId == id).OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).FirstOrDefault();
                 if (first == null)
                     return InitialIncrease(receipt) || row.CropYear == receipt.CropYear && row.GrowerLotId == receipt.GrowerLotId
                         && row.FruitProfileId == receipt.FruitProfileId && row.LotNumber == receipt.LotCode
-                        && row.ChangeAmount == receipt.BinCount || Fail(row, $"receipt {id} differs from its origin without a recorded revision");
+                        && row.ChangeAmount == receipt.BinCount || Fail(row, $"receipt {id} differs from its origin without a proven revision", "ReceiptRevisionUnverified", receipt.BinCount);
                 try
                 {
                     using var before = JsonDocument.Parse(first.BeforeReceiptSnapshotJson);
@@ -171,7 +230,7 @@ internal static class InventoryOriginGuard
                             && original.TryGetInt32(out var oldBins) && oldBins == first.OldReceiptBinCount && oldBins == row.ChangeAmount
                             && mapped.CropYear == receipt.CropYear && mapped.GrowerLotId == receipt.GrowerLotId
                             && mapped.FruitProfileId == receipt.FruitProfileId && mapped.Lot == receipt.LotCode
-                            || Fail(row, $"receipt {id}'s scalar correction does not prove its original quantity and identity");
+                            || Fail(row, $"receipt {id}'s scalar correction does not prove its original quantity and identity", "CorrectionOriginMismatch");
                     }
                     return first.IsComplete && original.GetProperty("id").GetInt64() == id
                         && original.GetProperty("binCount").GetInt32() == row.ChangeAmount
@@ -179,15 +238,15 @@ internal static class InventoryOriginGuard
                         && (original.GetProperty("growerLotId").ValueKind == JsonValueKind.Null
                             ? row.GrowerLotId == null : original.GetProperty("growerLotId").GetInt32() == row.GrowerLotId)
                         && original.GetProperty("fruitProfileId").GetInt32() == row.FruitProfileId
-                        || Fail(row, $"receipt {id}'s original revision snapshot does not match its arrival");
+                        || Fail(row, $"receipt {id}'s original revision snapshot does not match its arrival", "RevisionSnapshotMismatch");
                 }
                 catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException)
-                { return Fail(row, $"receipt {id}'s original revision snapshot is missing or malformed"); }
+                { return Fail(row, $"receipt {id}'s original revision snapshot is missing or malformed", "RevisionSnapshotInvalid"); }
             }
             if (row.AdjustmentType == "ReceiptEdit")
                 return row.ReceiptId is long editedId && recordedReceipts.TryGetValue(editedId, out var editedReceipt)
                     && InitialIncrease(editedReceipt)
-                    || Fail(row, "legacy receipt increase lacks a unique original arrival and matching initial-edit audit");
+                    || Fail(row, "legacy receipt increase lacks a unique original arrival and matching initial-edit audit", "InitialIncreaseUnverified");
             if (row.ReceiptInventoryOverrideId is Guid changeId)
             {
                 var change = revisions.SingleOrDefault(x => x.Id == changeId);
@@ -209,14 +268,14 @@ internal static class InventoryOriginGuard
                         && !all.Values.Any(x => x.ChangeAmount < 0 && SamePosition(x, legs[0])
                             && Earlier(origins[0], x) && Earlier(x, legs[0]))
                         && legs.Where(x => x.ChangeAmount < 0).All(Validate)
-                        || Fail(row, "legacy receipt reclassification lacks consistent parent, snapshot, ledger, audit or prior-origin evidence");
+                        || Fail(row, "legacy receipt reclassification lacks consistent parent, snapshot, ledger, audit or prior-origin evidence", "ReclassificationUnverified");
                 }
                 if (change is { IsComplete: true, InventoryDelta: > 0 }
                     && change.ActionType == ReceiptInventoryOverrideActionTypes.QuantityCorrection
                     && all.Values.Where(x => x.ReceiptInventoryOverrideId == changeId).Sum(x => x.ChangeAmount) == change.InventoryDelta)
                 {
                     var origins = all.Values.Where(x => x.ReceiptId == change.ReceiptId && x.AdjustmentType == "ReceiptAdd").ToArray();
-                    return origins.Length == 1 && Validate(origins[0]) || Fail(row, "receipt increase lacks one original authorized receipt");
+                    return origins.Length == 1 && Validate(origins[0]) || Fail(row, "receipt increase lacks one original authorized receipt", "IncreaseOriginMissing");
                 }
             }
             if (row.AdjustmentType is "ManualTrueUp" or "StartingInventoryImport")
@@ -228,7 +287,7 @@ internal static class InventoryOriginGuard
                     if (intent?.Kind is InventoryCommandKind.ManualStockAddition or InventoryCommandKind.BaselineAdjustment or InventoryCommandKind.ImportBaseline
                         && result?.Effects.Any(x => x.LedgerIds.Contains(row.Id)) == true) return true;
                 }
-                return Fail(row, "opening/addition entry lacks its authorized origin command");
+                return Fail(row, "opening/addition entry lacks its authorized origin command", "AdditionCommandMissing");
             }
             var parent = Parent(row);
             if (row.AdjustmentType == "BinsRunReversal")
@@ -238,11 +297,11 @@ internal static class InventoryOriginGuard
                 if (original == null || !all.TryGetValue(original.InventoryAdjustmentId, out var debit)
                     || row.ChangeAmount > -debit.ChangeAmount
                     || runEntries.Where(x => x.ReversesBinsRunEntryId == original.Id).Sum(x => x.BinsRun) != -debit.ChangeAmount)
-                    return Fail(row, "packing restoration lacks its unique original consumption entry");
+                    return Fail(row, "packing restoration lacks its unique original consumption entry", "RestorationUnverified");
                 return Validate(debit);
             }
-            if (parent == null) return Fail(row, $"{row.AdjustmentType} credit lacks a recorded origin or custody parent");
-            var historicalParent = all.Values.Where(x => Parent(x) == parent && (Earlier(x, row) || x.CreatedAt == row.CreatedAt)).ToArray();
+            if (parent == null) return Fail(row, $"{row.AdjustmentType} credit lacks a recorded origin or custody parent", "OriginParentMissing");
+            var historicalParent = byParent[parent].Where(x => Earlier(x, row) || x.CreatedAt == row.CreatedAt).ToArray();
             var correctedAllocation = mappedMovements.Where(m => MovementParent(m) == parent && m.DestinationRoomId == row.RoomId
                 && m.CreatedAt == row.CreatedAt && m.ReceiptId != null).ToArray();
             var followsCorrection = correctedAllocation.Length > 0 && correctedAllocation.Sum(x => x.BinCount) == row.ChangeAmount
@@ -261,26 +320,46 @@ internal static class InventoryOriginGuard
             var siblings = historicalParent.Where(x => row.InventoryIdentityCorrectionId != null || followsCorrection || SameIdentity(x, row)).ToArray();
             var debits = siblings.Where(x => x.ChangeAmount < 0).ToArray();
             if (debits.Length == 0 || siblings.Sum(x => (long)x.ChangeAmount) > 0)
-                return Fail(row, $"custody parent {parent} credits more inventory than its recorded debits");
+                return Fail(row, $"custody parent {parent} credits more inventory than its recorded debits", "CustodyImbalance");
             return debits.All(Validate);
         }
 
-        bool Fail(RoomInventoryAdjustment row, string detail)
+        bool Fail(RoomInventoryAdjustment row, string detail, string code, int? recorded = null)
         {
-            failure ??= $"Ledger {row.Id}: {detail}.";
+            failure ??= new(code, $"Ledger {row.Id}: {detail}.", row.Id, row.WarehouseId, row.ReceiptId, row.ChangeAmount, recorded);
             return false;
         }
 
         bool InitialIncrease(Receipt receipt)
         {
             if (revisions.Any(x => x.ReceiptId == receipt.Id)) return false;
-            var origins = all.Values.Where(x => x.ReceiptId == receipt.Id && x.AdjustmentType == "ReceiptAdd").ToArray();
-            var edits = all.Values.Where(x => x.ReceiptId == receipt.Id && x.AdjustmentType == "ReceiptEdit").ToArray();
+            var origins = byReceipt[receipt.Id].Where(x => x.AdjustmentType == "ReceiptAdd").ToArray();
+            var edits = byReceipt[receipt.Id].Where(x => x.AdjustmentType == "ReceiptEdit").ToArray();
             if (origins.Length != 1 || edits.Length != 1) return false;
             var audits = receiptAudits.Where(x => x.EntityKey == receipt.Id.ToString()).ToArray();
-            return LegacyInitialReceiptIncrease.IsProven(receipt, origins[0], edits[0], audits, asOf)
-                && !all.Values.Any(x => x.ChangeAmount < 0 && SamePosition(x, origins[0])
-                    && Earlier(origins[0], x) && x.CreatedAt <= audits[0].CreatedAt);
+            var origin = origins[0];
+            if (!LegacyInitialReceiptIncrease.IsProven(receipt, origin, edits[0], audits, asOf)) return false;
+            var history = byRoom[(origin.WarehouseId, origin.RoomId)].Where(x => SamePosition(x, origin)
+                && x.CreatedAt <= audits[0].CreatedAt).ToArray();
+            var withdrawals = history.Where(x => x.ChangeAmount < 0 && Earlier(origin, x)).ToArray();
+            if (withdrawals.Length == 0) return true;
+            // Recognize only a single balanced, independently funded legacy transfer.
+            // Never let a later increase fund an earlier withdrawal or assign receipt ancestry.
+            if (withdrawals.Length != 1 || withdrawals[0].RoomTransferId is not long id || movements.Contains(id)) return false;
+            var legs = all.Values.Where(x => x.RoomTransferId == id).ToArray();
+            var transfer = parents.SingleOrDefault(t => t.Id == id);
+            if (transfer == null || parents.Any(t => t.CorrectsRoomTransferId == id || t.ReversesRoomTransferId == id)
+                || !LegacyInitialReceiptIncrease.IndependentTransfer(origin, edits[0], withdrawals[0], legs, transfer)) return false;
+            var funding = history.Where(x => x.Id != origin.Id && Earlier(x, withdrawals[0])).ToArray();
+            return funding.All(x => SameIdentity(x, origin) && x.AdjustmentType == "ReceiptAdd" && x.ChangeAmount > 0
+                    && x.ReceiptId is long other && other != receipt.Id && x.AdjustmentAt <= transfer.TransferredAt
+                    && recordedReceipts.TryGetValue(other, out var arrival) && !arrival.IsDeleted
+                    && arrival.RoomId == x.RoomId && arrival.WarehouseId == x.WarehouseId && arrival.BinCount == x.ChangeAmount
+                    && byReceipt[other].Count(l => l.AdjustmentType == "ReceiptAdd") == 1
+                    && !revisions.Any(r => r.ReceiptId == other) && Validate(x))
+                && funding.Sum(x => (long)x.ChangeAmount) + origin.ChangeAmount == withdrawals[0].OldBinCount
+                && funding.Sum(x => (long)x.ChangeAmount) >= transfer.BinCount
+                && funding.Any(x => x.ReceiptId == withdrawals[0].ReceiptId);
         }
 
         bool SamePosition(RoomInventoryAdjustment a, RoomInventoryAdjustment b) =>

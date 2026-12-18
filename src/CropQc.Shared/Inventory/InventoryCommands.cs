@@ -73,7 +73,11 @@ public sealed record InventoryProcessorTerms(decimal Rate, string Basis, string 
 public sealed record InventoryCommandEffect(string PositionKey, int Before, int After, int Quantity,
     long? ParentId, ImmutableArray<long> LedgerIds, ImmutableArray<long> MovementIds);
 public sealed record InventoryCommandResult(InventoryCommandStatus Status, string OperationKey, string Detail,
-    ImmutableArray<InventoryCommandEffect> Effects, int Attempts = 1);
+    ImmutableArray<InventoryCommandEffect> Effects, int Attempts = 1)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? OriginIssueCode { get; init; }
+}
 public interface IInventoryCommandExecutor
 {
     Task<InventoryCommandResult> ExecuteAsync(InventoryCommand command, CancellationToken cancellationToken = default);

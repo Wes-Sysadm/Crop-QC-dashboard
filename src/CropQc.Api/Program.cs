@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Antiforgery;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddCanonicalInventoryReads();
-builder.Services.AddCanonicalInventoryCommands(builder.Configuration.GetValue<bool>("CanonicalInventoryCommandsEnabled"));
+builder.Services.AddCanonicalInventoryCommands(builder.Configuration.GetValue<bool>("CanonicalInventoryCommandsEnabled"), builder.Configuration.GetValue<bool>("Exceptions:CaptureEnabled"));
 builder.Services.AddControllers();
 builder.Services.AddHttpContextAccessor();
 OperatorSession.ConfigureKeys(builder.Services, builder.Configuration);

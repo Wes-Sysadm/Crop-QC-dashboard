@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "specificationVersion": "1.6.0",
+  "specificationVersion": "1.7.0",
   "rules": [
     {
       "id": "INV-001",
@@ -112,6 +112,18 @@
         {
           "type": "CropQc.Api.Tests.HistoricalReceiptReconciliationTests",
           "member": "Incomplete_historical_evidence_never_offers_posting_reconciliation",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.OperationalExceptionTests",
+          "member": "Audited_increase_after_independently_funded_transfer_preserves_aggregate_and_history",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.OperationalExceptionTests",
+          "member": "Unsupported_revision_blocks_before_selection_and_at_commit_without_hiding_other_lots",
           "kind": "postgres",
           "required": true
         }
@@ -1218,6 +1230,50 @@
       ],
       "tests": [],
       "gap": "Storage/backup provider and active/deleted-reference tests stay change-scoped; CI here does not access Google Drive or certify remote object durability."
+    },
+    {
+      "id": "EXC-001",
+      "code": [
+        "src/CropQc.Data/Exceptions/ExceptionModel.cs",
+        "src/CropQc.Data/Exceptions/ExceptionRecorder.cs",
+        "src/CropQc.Data/Inventory/InventoryCommandExceptions.cs",
+        "src/CropQc.Data/Inventory/InventoryOriginGuard.cs",
+        "src/CropQc.Data/Inventory/InventoryEvidenceLoader.cs",
+        "src/CropQc.Web/Services/BinsRunService.Canonical.cs"
+      ],
+      "tests": [
+        {
+          "type": "CropQc.Api.Tests.OperationalExceptionTests",
+          "member": "Audited_increase_after_independently_funded_transfer_preserves_aggregate_and_history",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.OperationalExceptionTests",
+          "member": "Unsupported_revision_blocks_before_selection_and_at_commit_without_hiding_other_lots",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.OperationalExceptionTests",
+          "member": "Rejection_is_recorded_after_rollback_without_changing_the_original_outcome",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.OperationalExceptionTests",
+          "member": "Migration_and_concurrent_discovery_group_only_proven_causes_once",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.OperationalExceptionTests",
+          "member": "Actual_run_shows_the_held_balance_and_keeps_other_lots_selectable",
+          "kind": "postgres",
+          "required": true
+        }
+      ],
+      "gap": "First increment covers Actual Run origin checks and selected source rejections. PRs 2–6 own remaining detectors, repair, retry, scoped resolution, notifications, scheduling, independent monitoring and activation. No production enablement."
     },
     {
       "id": "GOV-001",

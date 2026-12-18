@@ -25,7 +25,7 @@ public sealed partial class BinsRunService
     {
         if (snapshots.Count == 0) return snapshots;
         var batch = await new InventoryAvailabilityResolver(new InventoryEvidenceLoader(dbContext)).ResolveAsync(
-            new(null, snapshots.Select(x => x.RoomId).Distinct().ToImmutableArray()), new() { AllowIndependentCohorts = true, IncludePacking = true }, BusinessTime.UtcNow, ct);
+            new(null, snapshots.Select(x => x.RoomId).Distinct().ToImmutableArray()) { VerifyOrigins = true }, new() { AllowIndependentCohorts = true, IncludePacking = true }, BusinessTime.UtcNow, ct);
         var positions = batch.Positions.ToDictionary(x => (x.Location.RoomId, x.Identity.Key));
         return snapshots.Select(x => x with { CurrentBins = positions.GetValueOrDefault((x.RoomId, CanonicalIdentity(x).Key))?.AvailableQuantity ?? 0 }).ToArray();
     }
@@ -38,7 +38,7 @@ public sealed partial class BinsRunService
     {
         if (snapshots.Count == 0) return [];
         var rooms = snapshots.Select(x => x.RoomId).Distinct().ToImmutableArray();
-        var batch = await new InventoryAvailabilityResolver(new InventoryEvidenceLoader(dbContext)).ResolveAsync(new(null, rooms), new() { AllowIndependentCohorts = true, IncludePacking = true }, BusinessTime.UtcNow, ct);
+        var batch = await new InventoryAvailabilityResolver(new InventoryEvidenceLoader(dbContext)).ResolveAsync(new(null, rooms) { VerifyOrigins = true }, new() { AllowIndependentCohorts = true, IncludePacking = true }, BusinessTime.UtcNow, ct);
         var positions = batch.Positions.ToDictionary(x => (x.Location.RoomId, x.Identity.Key));
         var corrections = correctingRunId is long runId ? await new InventoryRunCorrectionAvailability(dbContext).ReadAsync(batch, runId, ct)
             : correctingLegacyEntryId is long entryId ? await new InventoryRunCorrectionAvailability(dbContext).ReadLegacyAsync(batch, entryId, ct) : null;
@@ -88,10 +88,11 @@ public sealed partial class BinsRunService
             var slices = correction != null ? correction.AvailableAfterOwnReversal.ToArray()
                 : r.TreatmentSlices.Length > 0 ? CanonicalTreatmentSelections.MovementSlices(r) : [new InventoryTreatmentSlice("", "Unknown", 0, InventoryConfidence.Unknown, [], [], [])];
             var plan = PackingPlan.ForRun(r, packingAt ?? BusinessTime.UtcNow, [.. slices], correction?.Placements, correction?.CreditedIds);
+            var originHeld = r.Blockers.Any(x => x.Code == InventoryBlockerCode.UnverifiedOrigin);
             foreach (var slice in slices)
                 options.Add(new(s.InventoryKey, s.ReceiptId, s.InventoryAdjustmentId, s.WarehouseId, s.RoomId,
-                    $"{s.Grower} - {s.Variety} - {s.Lot} - {slice.Quantity} bins available", s.Grower, s.Lot, s.Variety,
-                    $"{s.Facility} / {s.Room}", r.IsOperable ? slice.Quantity : 0,
+                    $"{s.Grower} - {s.Variety} - {s.Lot} - {slice.Quantity} bins {(originHeld ? "on hold" : "available")}", s.Grower, s.Lot, s.Variety,
+                    $"{s.Facility} / {s.Room}", r.IsOperable || originHeld ? slice.Quantity : 0,
                     distribution == null ? "No grade data" : FormatGradeSummary(distribution.GradePercentages), s.ReceiptDate,
                     s.FruitProfileId, s.FruitType, s.CanonicalOrchardBlockId, s.CropYear, s.ProductionType, s.Facility, s.Room,
                     s.GrowerLotId, s.ReceiptReference ?? "Room inventory", slice.Signature,
@@ -148,10 +149,10 @@ public sealed partial class BinsRunService
                 && x.Identity.Lot == item.Lot && x.Identity.FruitProfileId == item.Profile && x.Identity.GrowerLotId == item.Grower).ToArray();
             if (matches.Length != 1) return "Inventory identity changed; reload and try again.";
             var r = matches[0];
-            if (!r.IsOperable) return CanonicalInventoryMessages.Blocker(r);
             var submitted = item.Line;
             var source = new InventoryCommandSource(r.Identity, r.Location, submitted.CanonicalFingerprint, []);
             if (r.Watermark.Fingerprint != submitted.CanonicalFingerprint) return $"Lot {r.Identity.Lot} changed. Reload and review the allocation.";
+            if (!r.IsOperable) return CanonicalInventoryMessages.Blocker(r);
             if (submitted.PackingMode == null && !string.IsNullOrWhiteSpace(submitted.TreatmentSignature))
             {
                 // Existing explicit treatment forms and clients remain compatible.

@@ -11,6 +11,8 @@ public static class CanonicalInventoryMessages
     {
         if (result.IsOperable) return null;
         if (result.Blockers.Any(x => x.Code == InventoryBlockerCode.StaleRead)) return "Inventory changed; reload and try again.";
+        if (result.Blockers.FirstOrDefault(x => x.Code == InventoryBlockerCode.UnverifiedOrigin) is { } origin)
+            return $"{result.AuthoritativeQuantity} bins on hold. Ask an administrator to check the original receipts, quantity changes and transfer records before packing ({origin.Detail}).";
         if (result.Blockers.Any(x => x.Code == InventoryBlockerCode.MissingReceiptProvenance)) return "Receipt-specific allocation is ambiguous.";
         if (result.Blockers.Any(x => x.Code == InventoryBlockerCode.InvalidCustody)) return "Inventory custody is inconsistent.";
         if (result.AuthoritativeQuantity < 0) return "This inventory has a negative balance and requires administrator review.";
@@ -28,6 +30,9 @@ public static class CanonicalInventoryMessages
         InventoryCommandStatus.Committed or InventoryCommandStatus.Replayed => null,
         InventoryCommandStatus.Stale or InventoryCommandStatus.RetryRequired => "Inventory changed; reload and try again.",
         InventoryCommandStatus.Conflict => "This operation conflicts with an earlier submission. Reload and review its status.",
+        _ when result.OriginIssueCode == "DuplicateOrigin" => "No changes were saved. Ask an administrator to review duplicate inventory origins for this receipt (DuplicateOrigin).",
+        _ when result.OriginIssueCode == "UnfundedWithdrawal" => "No changes were saved. A withdrawal exceeds the stock recorded at that time. Ask an administrator to check the earlier transfers (UnfundedWithdrawal).",
+        _ when result.OriginIssueCode is { } code => $"No changes were saved. Ask an administrator to check the original receipts, quantity changes and transfers ({code}).",
         _ => result.Detail
     };
 }

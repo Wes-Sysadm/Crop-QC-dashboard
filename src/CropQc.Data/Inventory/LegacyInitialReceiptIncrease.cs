@@ -43,6 +43,34 @@ internal static class LegacyInitialReceiptIncrease
         { return false; }
     }
 
+    internal static bool IndependentTransfer(RoomInventoryAdjustment origin, RoomInventoryAdjustment edit,
+        RoomInventoryAdjustment debit, RoomInventoryAdjustment[] legs, RoomTransfer transfer)
+    {
+        if (legs.Length != 2 || debit.AdjustmentType != "TransferOut" || debit.ReceiptId == null
+            || debit.ReceiptId == origin.ReceiptId || debit.ChangeAmount >= 0 || transfer.BinCount != -(long)debit.ChangeAmount
+            || transfer.IsReversed || transfer.ReversedAt != null || transfer.ReversesRoomTransferId != null
+            || transfer.CorrectsRoomTransferId != null || transfer.SourceRoomId != origin.RoomId
+            || transfer.SourceWarehouseId != origin.WarehouseId || transfer.DestinationRoomId == origin.RoomId
+            || transfer.CropYear != origin.CropYear || transfer.FruitProfileId != origin.FruitProfileId
+            || transfer.GrowerLotId != origin.GrowerLotId || transfer.LotNumber != origin.LotNumber
+            || transfer.TransferredAt < origin.AdjustmentAt || transfer.TransferredAt > transfer.CreatedAt
+            || transfer.CreatedAt < origin.CreatedAt || transfer.CreatedAt > debit.CreatedAt) return false;
+        var credit = legs.Single(x => x.Id != debit.Id);
+        return credit.AdjustmentType == "TransferIn" && credit.ChangeAmount == transfer.BinCount
+            && credit.WarehouseId == transfer.DestinationWarehouseId && credit.RoomId == transfer.DestinationRoomId
+            && debit.CreatedAt <= credit.CreatedAt && credit.CreatedAt < edit.AdjustmentAt
+            && legs.All(x => x.RoomTransferId == transfer.Id && x.ReceiptId == debit.ReceiptId
+                && x.CropYear == origin.CropYear && x.GrowerLotId == origin.GrowerLotId
+                && x.FruitProfileId == origin.FruitProfileId && x.LotNumber == origin.LotNumber
+                && x.AdjustmentAt == transfer.TransferredAt && x.InventoryInvariantVersion == 1
+                && !string.IsNullOrWhiteSpace(x.InventoryOperationKey)
+                && x.OldBinCount >= 0 && x.NewBinCount >= 0 && (long?)x.OldBinCount + x.ChangeAmount == x.NewBinCount
+                && x.ReceiptInventoryOverrideId == null && x.InventoryIdentityCorrectionId == null
+                && x.InterCrewTransferId == null && x.OutsideWarehouseTransferId == null
+                && x.ProcessorShipmentLineId == null && x.ActualRunId == null && x.ActualRunRevisionId == null
+                && x.RoomInventoryLossId == null && x.RoomDepletionId == null);
+    }
+
     private static bool Matches(JsonElement snapshot, Receipt receipt, int quantity) =>
         snapshot.GetProperty("CropYear").GetInt32() == receipt.CropYear
         && snapshot.GetProperty("ReceivedAt").GetDateTimeOffset() == receipt.ReceivedAt
