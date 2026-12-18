@@ -32,7 +32,7 @@ public sealed partial class InventoryCommandExecutor
     }
 
     private async Task<ImmutableArray<InventoryCommandEffect>> ReviseRunAsync(CropQcDbContext db, CanonicalProjectionFactory factory,
-        InventoryCommand c, DateTimeOffset now, int attempt, CancellationToken ct)
+        InventoryCommand c, DateTimeOffset now, int attempt, List<string> summaries, CancellationToken ct)
     {
         Require(c.PhysicalParentId > 0 && c.Run != null && c.ExpectedParentVersion != null && c.Lines.Length > 0,
             "Run correction needs the current revision, facility and replacement allocations.");
@@ -50,6 +50,23 @@ public sealed partial class InventoryCommandExecutor
             Require(before!.Blocker == null, "Current inventory is not proven for this run correction.");
         }
         var restored = await ReverseRunAsync(db, factory, c with { Lines = [] }, now, attempt, ct);
+        var released = await ReconcileReleasedAsync(db, factory, c, restored, now, attempt, summaries, ct);
+        var replacement = c with { Kind = InventoryCommandKind.Dump };
+        var rebookings = new List<Rebooking>();
+        if (c.Lines.Any(l => l.Packing != null) || released.Later.Count != 0)
+        {
+            // The original fingerprint was checked before exact own-revision restoration.
+            var fresh = await loader.LoadAsync(new(null, [.. c.Lines.Select(x => x.Source.Location.RoomId!.Value).Distinct()]), now, ct);
+            replacement = replacement with
+            {
+                Lines = [.. c.Lines.Select(l =>
+                {
+                    var e = fresh.Positions.Single(x => x.Location.RoomId == l.Source.Location.RoomId && x.Identity.Key == l.Source.Identity.Key);
+                    return l with { Source = l.Source with { ExpectedFingerprint = e.Watermark.Fingerprint, ExpectedVersions = e.Watermark.Versions } };
+                })]
+            };
+            rebookings = await PrepareChronologyAsync(db, factory, replacement, now, attempt, ct, preview, released);
+        }
         var inputs = new List<(InventoryCommandLine Line, InventoryPositionEvidence Evidence, InventoryAvailabilityResult Result)>();
         foreach (var line in c.Lines)
         {
@@ -68,6 +85,7 @@ public sealed partial class InventoryCommandExecutor
         var run = await db.ActualRuns.SingleAsync(x => x.Id == c.PhysicalParentId, ct);
         var revision = await db.ActualRunRevisions.SingleAsync(x => x.ActualRunId == run.Id && x.IsCurrent, ct);
         var consumed = await ApplyAsync(db, factory, c with { Kind = InventoryCommandKind.Dump }, inputs, now, attempt, ct, run, revision);
+        summaries.AddRange(await CompleteChronologyAsync(db, factory, replacement, rebookings, now, attempt, ct));
         return restored.AddRange(consumed);
     }
 

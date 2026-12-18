@@ -11,15 +11,18 @@ namespace CropQc.Web.Services;
 public sealed partial class BinsRunService
 {
     private async Task<string?> ReverseCanonicalRunAsync(long id, long? version, string key, string reason, ClaimsPrincipal user,
-        InventoryCommandKind kind, string submission, CancellationToken ct)
+        InventoryCommandKind kind, string submission, CancellationToken ct, CancelActualRunForm? cancellation = null)
     {
         if (canonicalCommands == null) return "Canonical inventory command execution is not configured.";
         var actor = await CurrentUserIdAsync(user, ct);
         if (actor == null) return "The current active user could not be resolved.";
         var replay = await CanonicalApplicationReplay.TryAsync(dbContext, canonicalCommands, key, actor.Value, kind, submission, ct);
-        if (replay != null) return CanonicalInventoryMessages.Result(replay);
-        return CanonicalInventoryMessages.Result(await canonicalCommands.ExecuteAsync(new(key, kind, actor.Value, BusinessTime.UtcNow,
-            reason, [], ApplicationIntent: submission, PhysicalParentId: id, ExpectedParentVersion: version), ct));
+        var result = replay ?? await canonicalCommands.ExecuteAsync(new(key, kind, actor.Value, BusinessTime.UtcNow,
+            reason, [], ApplicationIntent: submission, PhysicalParentId: id, ExpectedParentVersion: version), ct);
+        var error = CanonicalInventoryMessages.Result(result);
+        if (cancellation != null && error == null && result.Detail.StartsWith("Run ", StringComparison.Ordinal))
+            cancellation.AccountingSummary = $"Actual Run canceled. Automatic accounting revised. {result.Detail}";
+        return error;
     }
     private async Task<IReadOnlyList<InventorySnapshot>> CanonicalPlanningSnapshotsAsync(IReadOnlyList<InventorySnapshot> snapshots, CancellationToken ct)
     {
@@ -89,7 +92,14 @@ public sealed partial class BinsRunService
                 : r.TreatmentSlices.Length > 0 ? CanonicalTreatmentSelections.MovementSlices(r) : [new InventoryTreatmentSlice("", "Unknown", 0, InventoryConfidence.Unknown, [], [], [])];
             var plan = PackingPlan.ForRun(r, packingAt ?? BusinessTime.UtcNow, [.. slices], correction?.Placements, correction?.CreditedIds);
             var originHeld = r.Blockers.Any(x => x.Code == InventoryBlockerCode.UnverifiedOrigin);
-            foreach (var slice in slices)
+            // Keep controls for exhausted automatic groups across preview time changes.
+            // They contribute zero to the current balance, even when historically eligible.
+            var historical = r.PackingEvidence?.Ledger.Where(PackingPlan.IsAutomatic)
+                .SelectMany(l => l.Packing!.Portions).Select(p => p.Signature).Distinct()
+                .Where(key => !slices.Any(s => s.Signature == key))
+                .Select(key => new InventoryTreatmentSlice(key, key == "u" ? "Untreated" : "Confirmed",
+                    0, InventoryConfidence.Proven, [], [], [])) ?? [];
+            foreach (var slice in slices.Concat(historical))
                 options.Add(new(s.InventoryKey, s.ReceiptId, s.InventoryAdjustmentId, s.WarehouseId, s.RoomId,
                     $"{s.Grower} - {s.Variety} - {s.Lot} - {slice.Quantity} bins {(originHeld ? "on hold" : "available")}", s.Grower, s.Lot, s.Variety,
                     $"{s.Facility} / {s.Room}", r.IsOperable || originHeld ? slice.Quantity : 0,
@@ -123,7 +133,7 @@ public sealed partial class BinsRunService
         {
             var original = JsonSerializer.Deserialize<InventoryCommand>(prior.IntentJson, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
             if (original.ApplicationIntent != submission || original.ActorId != actor) return "The save request identifier was already used for different input.";
-            return CanonicalInventoryMessages.Result(await canonicalCommands.ExecuteAsync(original, ct));
+            return ShowResult(await canonicalCommands.ExecuteAsync(original, ct));
         }
         var selected = form.Lines.Where(x => !string.IsNullOrWhiteSpace(x.InventoryKey) || x.BinsRun != 0).ToArray();
         if (selected.Length == 0 || selected.Any(x => x.BinsRun <= 0)) return "Select at least one room-lot row with a positive quantity.";
@@ -186,6 +196,14 @@ public sealed partial class BinsRunService
             form.CorrectionReason ?? "Record Actual Run", lines.ToImmutable(),
             Run: new(facility.WarehouseId!.Value, form.SalesDeskId, facility.AssignmentSource!, NormalizeOptional(form.Notes)), ApplicationIntent: submission,
             PhysicalParentId: form.Id, ExpectedParentVersion: form.Id == null ? null : form.ConcurrencyVersion);
-        return CanonicalInventoryMessages.Result(await canonicalCommands.ExecuteAsync(command, ct));
+        return ShowResult(await canonicalCommands.ExecuteAsync(command, ct));
+
+        string? ShowResult(InventoryCommandResult result)
+        {
+            var error = CanonicalInventoryMessages.Result(result);
+            if (error == null && result.Detail.StartsWith("Run ", StringComparison.Ordinal))
+                form.AccountingSummary = $"Recorded {form.Lines.Sum(l => l.BinsRun)} bins. Automatic accounting revised. {result.Detail}";
+            return error;
+        }
     }
 }

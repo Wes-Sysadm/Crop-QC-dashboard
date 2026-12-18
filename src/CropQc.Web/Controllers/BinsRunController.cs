@@ -655,7 +655,7 @@ public sealed class BinsRunController(
             "Create",
             form.Id,
             cancellationToken);
-        TempData[error is null ? "Success" : "Error"] = error ?? "Actual Run recorded and room inventory depleted.";
+        TempData[error is null ? "Success" : "Error"] = error ?? form.AccountingSummary ?? "Actual Run recorded and room inventory depleted.";
         return RedirectToAction(nameof(Index), new { Section = "Actual" });
     }
 
@@ -675,7 +675,7 @@ public sealed class BinsRunController(
             "Edit",
             id,
             cancellationToken);
-        TempData[error is null ? "Success" : "Error"] = error ?? "Actual Run correction applied through the appropriate audited correction path.";
+        TempData[error is null ? "Success" : "Error"] = error ?? form.AccountingSummary ?? "Actual Run correction applied through the appropriate audited correction path.";
         return RedirectToAction(nameof(Index), new { Section = "Actual" });
     }
 
@@ -689,7 +689,7 @@ public sealed class BinsRunController(
             "Cancel",
             id,
             cancellationToken);
-        TempData[error is null ? "Success" : "Error"] = error ?? "Actual Run canceled and room inventory restored by reversal transactions.";
+        TempData[error is null ? "Success" : "Error"] = error ?? form.AccountingSummary ?? "Actual Run canceled and room inventory restored by reversal transactions.";
         return RedirectToAction(nameof(Index), new { Section = "Actual" });
     }
 

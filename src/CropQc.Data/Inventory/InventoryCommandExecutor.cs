@@ -79,6 +79,8 @@ public sealed partial class InventoryCommandExecutor(IDbContextFactory<CropQcDbC
                 // A revision reads its own restored projections back from PostgreSQL.
                 // Keep the tracked and persisted timestamps identical at microsecond precision.
                 var readAt = instant.AddTicks(-(instant.Ticks % TimeSpan.TicksPerMicrosecond));
+                var factory = new CanonicalProjectionFactory(db, command.OperationKey);
+                var rebookings = await PrepareChronologyAsync(db, factory, command, readAt, attempt, cancellationToken);
                 foreach (var line in command.Kind is InventoryCommandKind.ReviseRun or InventoryCommandKind.ReviseLegacyDump ? [] : command.Lines)
                 {
                     var location = line.Source.Location;
@@ -90,9 +92,11 @@ public sealed partial class InventoryCommandExecutor(IDbContextFactory<CropQcDbC
                     var e = evidence.Positions.SingleOrDefault(x => x.Identity.Key == line.Source.Identity.Key
                         && x.Location.CustodyRecordId == location.CustodyRecordId);
                     Require(e != null, "Inventory position no longer exists.", InventoryCommandStatus.Stale);
-                    var r = InventoryAvailabilityResolver.Resolve(e!, InventoryCommandPolicy.Requirements(command.Kind, line));
+                    var requirements = InventoryCommandPolicy.Requirements(command.Kind, line);
+                    if (rebookings.Count > 0) requirements = requirements with { ExpectedFingerprint = e!.Watermark.Fingerprint };
+                    var r = InventoryAvailabilityResolver.Resolve(e!, requirements);
                     Require(!r.Blockers.Any(x => x.Code == InventoryBlockerCode.StaleRead), "Read fingerprint changed.", InventoryCommandStatus.Stale);
-                    Require(line.Source.ExpectedVersions.IsDefaultOrEmpty || line.Source.ExpectedVersions.All(x => r.Watermark.Versions.Contains(x)),
+                    Require(rebookings.Count > 0 || line.Source.ExpectedVersions.IsDefaultOrEmpty || line.Source.ExpectedVersions.All(x => r.Watermark.Versions.Contains(x)),
                         "Expected entity version changed.", InventoryCommandStatus.Stale);
                     Require(r.IsOperable && (command.Kind == InventoryCommandKind.ManualStockAddition ? r.AuthoritativeQuantity >= 0
                         : line.AdjustmentDirection == InventoryAdjustmentDirection.Increase ? r.AvailableQuantity > 0 : r.AvailableQuantity >= line.Quantity),
@@ -104,7 +108,6 @@ public sealed partial class InventoryCommandExecutor(IDbContextFactory<CropQcDbC
                 var failures = await InventoryOriginGuard.InspectAsync(db, resolved.Select(x => x.Evidence), readAt, cancellationToken);
                 if (failures.Count != 0)
                     throw new Rejection(InventoryCommandStatus.Blocked, failures.Values.First().Detail, failures);
-                var factory = new CanonicalProjectionFactory(db, command.OperationKey);
                 foreach (var source in resolved.Where(x => x.Line.Destination != null))
                 {
                     var dest = source.Line.Destination!;
@@ -127,16 +130,18 @@ public sealed partial class InventoryCommandExecutor(IDbContextFactory<CropQcDbC
                 foreach (var item in resolved.Where(x => x.Evidence.Location.Custody == InventoryCustody.Room).DistinctBy(x => x.Result.PositionKey))
                 {
                     if (command.Kind == InventoryCommandKind.ManualStockAddition && item.Result.RawProjectionQuantity == item.Result.AuthoritativeQuantity) continue;
-                    await NormalizePositionAsync(db, factory, command, item.Evidence, item.Result, readAt, attempt, cancellationToken);
+                    await NormalizePositionAsync(db, factory, rebookings.Count == 0 ? command : command with { Kind = InventoryCommandKind.ReviseRun }, item.Evidence, item.Result, readAt, attempt, cancellationToken);
                 }
                 await Stage("Normalized", db, attempt, cancellationToken);
+                var summaries = new List<string>();
                 var effects = command.Kind switch
                 {
                     InventoryCommandKind.AcknowledgeTransfer or InventoryCommandKind.PlaceReceiptCustody or InventoryCommandKind.ReverseReceiptAcknowledgment or InventoryCommandKind.ReverseReceiptPlacement or InventoryCommandKind.ConvertLegacyTransfer => await ChangeReceiptCustodyAsync(db, factory, command, readAt, attempt, cancellationToken),
                     InventoryCommandKind.ReceiveStock or InventoryCommandKind.ActivateReceiptInventory => await ReceiveStockAsync(db, factory, command, readAt, attempt, cancellationToken),
                     InventoryCommandKind.ReverseLoss => await ReverseLossAsync(db, factory, command, readAt, attempt, cancellationToken),
-                    InventoryCommandKind.CancelRun or InventoryCommandKind.ReverseRunEntry or InventoryCommandKind.ReverseDepletion => await ReverseRunAsync(db, factory, command, readAt, attempt, cancellationToken),
-                    InventoryCommandKind.ReviseRun => await ReviseRunAsync(db, factory, command, readAt, attempt, cancellationToken),
+                    InventoryCommandKind.CancelRun => await CancelChronologicallyAsync(db, factory, command, readAt, attempt, summaries, cancellationToken),
+                    InventoryCommandKind.ReverseRunEntry or InventoryCommandKind.ReverseDepletion => await ReverseRunAsync(db, factory, command, readAt, attempt, cancellationToken),
+                    InventoryCommandKind.ReviseRun => await ReviseRunAsync(db, factory, command, readAt, attempt, summaries, cancellationToken),
                     InventoryCommandKind.ReviseLegacyDump => await ReviseLegacyDumpAsync(db, factory, command, readAt, attempt, cancellationToken),
                     InventoryCommandKind.ReturnTransitAllocation => await ReturnTransitAllocationAsync(db, factory, command, resolved.Single().Result, readAt, attempt, cancellationToken),
                     InventoryCommandKind.ManualStockAddition => await AddManualStockAsync(db, factory, command, resolved.Single().Result, readAt, attempt, cancellationToken),
@@ -150,10 +155,11 @@ public sealed partial class InventoryCommandExecutor(IDbContextFactory<CropQcDbC
                     InventoryCommandKind.TreatmentReversal => await ReverseCurrentTreatmentAsync(db, factory, command, resolved.Select(x => x.Result).ToArray(), readAt, cancellationToken),
                     _ => await ApplyAsync(db, factory, command, resolved, readAt, attempt, cancellationToken)
                 };
+                summaries.AddRange(await CompleteChronologyAsync(db, factory, command, rebookings, readAt, attempt, cancellationToken));
                 await ValidateDestinationsAsync(db, factory, command, readAt, cancellationToken);
                 AddAudit(db, command, "CanonicalInventoryCommand", key, new { intent, hash }, effects, readAt);
                 await Stage("OperationAudit", db, attempt, cancellationToken);
-                var result = new InventoryCommandResult(InventoryCommandStatus.Committed, key, "Command committed atomically.", effects, attempt);
+                var result = new InventoryCommandResult(InventoryCommandStatus.Committed, key, summaries.Count == 0 ? "Command committed atomically." : string.Join(" ", summaries), effects, attempt);
                 db.InventoryCommands.Add(new()
                 {
                     OperationKey = key,

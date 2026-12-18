@@ -8,10 +8,14 @@ namespace CropQc.Data.Inventory;
 
 public sealed partial class InventoryEvidenceLoader
 {
+    // A final accounting check still needs the recorded transfer chain after the last bin leaves.
+    internal ImmutableHashSet<string> VerifyDepletedIdentities { get; init; } = [];
+
     private async Task<InventoryEvidenceBatch> IncludeRecordedCustodyAsync(InventoryEvidenceBatch original,
         DateTimeOffset asOf, string consistency, CancellationToken ct, RoomInventoryLedgerQueryService ledger)
     {
-        var requested = original.Positions.Where(p => p.AuthoritativeQuantity > 0 && p.Ledger.Any(l => l.Quantity > 0
+        var requested = original.Positions.Where(p => (p.AuthoritativeQuantity > 0
+            || p.AuthoritativeQuantity == 0 && VerifyDepletedIdentities.Contains(p.Identity.Key)) && p.Ledger.Any(l => l.Quantity > 0
             && l.Kind is "TransferIn" or "ReceiptAdminOverride"
             && (!p.Movements.Any(m => m.Incoming && InventoryCohortEvidence.Related(l, m))
                 || p.Movements.Any(m => m.Incoming && m.ReceiptId == null && InventoryCohortEvidence.Related(l, m))))).ToArray();

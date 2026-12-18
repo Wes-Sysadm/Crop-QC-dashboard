@@ -19,6 +19,43 @@ public interface IExceptionRecorder
 /// stable cause and detection keys. Never send mail or invoke business commands here.</summary>
 public sealed class ExceptionRecorder(IDbContextFactory<CropQcDbContext> contexts) : IExceptionRecorder
 {
+    // Successful accounting revisions and their outbox event share the command commit.
+    // No delivery, background activation or new transaction is started here.
+    internal static void QueueAccountingRevision(CropQcDbContext db, int facility, long runId, long previousId,
+        long revisionId, int actorId, DateTimeOffset recordedAt, string operationKey)
+    {
+        var root = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            $"ActualRun:AutomaticPackingRevision:{facility}:{runId}:{previousId}")));
+        var parent = new OperationalException
+        {
+            RootHash = root,
+            Domain = "Inventory",
+            Code = "AutomaticPackingRevision",
+            WarehouseId = facility,
+            Severity = "Information",
+            Status = "Resolved",
+            Cause = "An earlier packing transaction required chronological accounting.",
+            Impact = "The original production total is preserved. Accounting portions were revised.",
+            Recommendation = "Review the linked revisions.",
+            FirstSeen = recordedAt,
+            LastSeen = recordedAt,
+            Occurrences = 1
+        };
+        db.Add(parent);
+        foreach (var (kind, id) in new[] { ("ActualRun", runId), ("ActualRunRevision", previousId), ("ActualRunRevision", revisionId) })
+            db.Add(new ExceptionLink { ExceptionId = parent.Id, Kind = kind, RecordKey = id.ToString(), WarehouseId = facility });
+        db.Add(new ExceptionEvent
+        {
+            ExceptionId = parent.Id,
+            Kind = "AccountingRevisionQueued",
+            EventKey = root,
+            ActorId = actorId,
+            RecordedAt = recordedAt,
+            EvidenceJson = JsonSerializer.Serialize(new
+            { runId, previousId, revisionId, operationKey, recipient = "Owner" })
+        });
+    }
+
     public async Task<Guid> RecordAsync(ExceptionObservation observation, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(observation.ProvenCauseKey);

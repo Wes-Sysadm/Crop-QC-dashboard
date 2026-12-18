@@ -1510,7 +1510,7 @@ else
                                                     <label>@group.TreatmentLabel
                                                         @if (group.TreatmentSignature.StartsWith("u|a:", StringComparison.Ordinal)) { <span> · application @group.TreatmentSignature.Substring(4)</span> }
                                                         · <span data-eligible="@group.TreatmentSignature">@plan.Tiers.SelectMany(t => t.Portions).Where(p => p.Signature == group.TreatmentSignature).Sum(plan.Limit)</span> eligible
-                                                            <input class="compact-number" type="number" min="0" max="@group.CurrentBins" step="1"
+                                                            <input class="compact-number" type="number" min="0" max="@plan.Tiers.SelectMany(t => t.Portions).Where(p => p.Signature == group.TreatmentSignature).Sum(plan.Limit)" step="1"
                                                                    name="Lines[@i].Allocation[@group.TreatmentSignature]" value="@prior"
                                                                    data-split="@group.TreatmentSignature" disabled="@(!isSelected)" required />
                                                     </label>
@@ -2232,6 +2232,7 @@ else
                     const eligible = tiers.flat().filter(p => p.Signature === key).reduce((n,p) => n + p.Limit, 0);
                     field.disabled = !selected;
                     field.readOnly = !manual;
+                    field.max = String(eligible);
                     if (mode === "Automatic") field.value = preserve ? field.defaultValue : String(proposed.get(key) || 0);
                     if (mode === "Legacy") field.value = field.defaultValue;
                     if (selected && !preserve && Number(field.value) > eligible)
@@ -2246,6 +2247,7 @@ else
                 if (selected && !problem && fields.reduce((n,f) => n + Number(f.value), 0) !== requested)
                     problem = manual ? "Manual quantities must add up to " + requested + "."
                         : row.dataset.conflict || "Reduce the quantity or reconcile inventory before packing.";
+                if (selected && remaining < 0) problem = "Later commitments leave too few bins for this quantity.";
                 binsInput.required = selected;
                 binsInput.setCustomValidity(problem);
                 const message = row.querySelector("[data-allocation-message]");

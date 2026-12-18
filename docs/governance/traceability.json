@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "specificationVersion": "1.7.0",
+  "specificationVersion": "1.8.0",
   "rules": [
     {
       "id": "INV-001",
@@ -621,7 +621,8 @@
         "src/CropQc.Shared/Inventory/InventoryCustodyTreatment.cs",
         "src/CropQc.Shared/Inventory/ActualRunPacking.cs",
         "src/CropQc.Data/Inventory/InventoryCommandOperations.cs",
-        "src/CropQc.Web/Services/BinsRunService.Canonical.cs"
+        "src/CropQc.Web/Services/BinsRunService.Canonical.cs",
+        "src/CropQc.Data/Inventory/InventoryCommandChronology.cs"
       ],
       "tests": [
         {
@@ -674,12 +675,36 @@
         },
         {
           "type": "CropQc.Api.Tests.ActualRunPackingTests",
-          "member": "Destination_arrival_beats_receiving_date_and_tied_treatments_require_a_known_split",
+          "member": "Destination_arrival_beats_receiving_date_and_exact_ties_use_original_ledger_when_receipt_missing",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.ActualRunPackingTests",
+          "member": "Backdated_four_lots_revise_only_automatic_accounting_and_preserve_frozen_history",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.ActualRunPackingTests",
+          "member": "Ordered_and_protected_runs_preserve_receipt_and_application_totals",
+          "kind": "postgres",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.ActualRunPackingTests",
+          "member": "Exact_ties_do_not_fall_back_to_enumeration_when_order_is_unproven",
+          "kind": "unit",
+          "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.ActualRunCorrectionAvailabilityHttpTests",
+          "member": "Rendered_backdated_run_allows_revisable_quantity_and_rejects_forged_split",
           "kind": "postgres",
           "required": true
         }
       ],
-      "gap": "PR #271 now exercises immutable same-lot mixed transit/held cohorts; runtime rollback rehearsal remains a separate mandatory gate, not implied by these tests."
+      "gap": "PR #271 now exercises immutable same-lot mixed transit/held cohorts; runtime rollback rehearsal remains a separate mandatory gate, not implied by these tests. ADR-014 A protects explicit transfers. Automatic cross-room transfer reattribution requires independent method and dependency evidence. Pending lots and automatic completion belong to B and C."
     },
     {
       "id": "REC-001",
