@@ -222,7 +222,8 @@ public sealed class InventoryAvailabilityResolver(IInventoryEvidenceLoader loade
             ReplayDiagnostics = placement?.UnresolvedEvents ?? [],
             Placements = placement is { QuantityConserved: true, UnresolvedEvents.IsEmpty: true }
                 ? placement.Cohorts.Select(c => new PackingPortion(c.Signature, c.Quantity, c.PlacementUnknown ? null : c.ArrivedAt,
-                    c.PlacementUnknown ? null : c.LatestArrivalAt, c.ReceiptId)).ToImmutableArray() : []
+                    c.PlacementUnknown ? null : c.LatestArrivalAt, c.ReceiptId)
+                { LedgerId = c.PlacementLedgerId }).ToImmutableArray() : []
         };
 
         void Block(InventoryBlockerCode code, string detail) => blockers.Add(new(code, detail));

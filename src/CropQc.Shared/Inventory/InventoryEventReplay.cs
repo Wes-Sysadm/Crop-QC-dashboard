@@ -8,6 +8,7 @@ public sealed record InventoryRecordedCohort(int Quantity, string Signature, str
     long? ReceiptId, ImmutableArray<long> ApplicationIds, DateTimeOffset ArrivedAt,
     ImmutableArray<InventoryEvidenceReference> Evidence)
 {
+    public long? PlacementLedgerId { get; init; }
     public bool PlacementUnknown { get; init; }
     public DateTimeOffset LatestArrivalAt { get; init; } = ArrivedAt;
 }
@@ -71,7 +72,7 @@ public static class InventoryEventReplay
                         && (a.ReceiptId == null || a.ReceiptId == receiptId)
                         && a.AppliedAt >= row.At && (a.RecordedAt ?? a.AppliedAt) < (row.RecordedAt ?? row.At)).ToArray();
                     var uncertain = crossed.Length > 0;
-                    cohorts.Add(new(row.Quantity, uncertain ? "x" : "u", uncertain ? "Unknown" : "Untreated", receiptId, [], row.At, [reference]));
+                    cohorts.Add(new(row.Quantity, uncertain ? "x" : "u", uncertain ? "Unknown" : "Untreated", receiptId, [], row.At, [reference]) { PlacementLedgerId = row.Id });
                     if (uncertain) problems.Add($"Ledger {row.Id}: effective arrival precedes applications {string.Join(',', crossed.Select(a => a.Id))}, but receipt custody was recorded afterward; occupancy allocation requires resolution.");
                 }
                 else if (related.Length > 0 && related.Sum(x => x.Quantity) == row.Quantity)
@@ -126,6 +127,7 @@ public static class InventoryEventReplay
                     {
                         cohorts.AddRange(recordedArrival.Cohorts.Select(c => c with
                         {
+                            PlacementLedgerId = row.Id,
                             Evidence = c.Evidence.Concat(related.Select(m => new InventoryEvidenceReference("TreatmentLineageMovement", m.Id.ToString())))
                                 .Distinct().ToImmutableArray()
                         }));
@@ -144,7 +146,7 @@ public static class InventoryEventReplay
                         cohorts.Add(new(movement.Quantity, known && crossed.Length == 0 ? movement.Signature : "x",
                             known && crossed.Length == 0 ? movement.State : "Unknown", movement.ReceiptId,
                             known ? ids : [], row.PhysicalPlacementAt ?? row.At, [reference, new("TreatmentLineageMovement", movement.Id.ToString())])
-                        { PlacementUnknown = row.UnverifiedPlacement || row.Kind is not ("TransferIn" or "InterCrewTransferReceive" or "ReceiptFacilityPlacement") || movement.ReversesId != null });
+                        { PlacementLedgerId = row.Id, PlacementUnknown = row.UnverifiedPlacement || row.Kind is not ("TransferIn" or "InterCrewTransferReceive" or "ReceiptFacilityPlacement") || movement.ReversesId != null });
                         if (!known) problems.Add($"Movement {movement.Id}: incoming treatment membership is unresolved.");
                         if (crossed.Length > 0) problems.Add($"Ledger {row.Id}, movement {movement.Id}: effective arrival crosses already-recorded applications {string.Join(',', crossed.Select(a => a.Id))}; occupancy allocation requires resolution.");
                     }
@@ -160,7 +162,7 @@ public static class InventoryEventReplay
                         var crossed = applications.Any(a => (a.RoomId == null || a.RoomId == position.Location.RoomId)
                             && a.AppliedAt >= row.At && (a.RecordedAt ?? a.AppliedAt) < (row.RecordedAt ?? row.At)
                             && !cohort.ApplicationIds.Contains(a.Id));
-                        cohorts.Add(crossed ? cohort with { Signature = "x", State = "Unknown" } : cohort with { PlacementUnknown = row.UnverifiedPlacement || row.Kind != "TransferIn" });
+                        cohorts.Add(crossed ? cohort with { Signature = "x", State = "Unknown" } : cohort with { PlacementLedgerId = row.Id, PlacementUnknown = row.UnverifiedPlacement || row.Kind != "TransferIn" });
                         if (crossed) problems.Add($"Ledger {row.Id}: recorded arrival crosses an earlier-recorded treatment application.");
                     }
                 }
@@ -199,7 +201,8 @@ public static class InventoryEventReplay
                             pending.Remove(part);
                             if (take < part.Quantity) pending.Add(part with { Quantity = part.Quantity - take });
                             foreach (var c in cohorts.Where(c => c.Signature == part.Signature && c.ReceiptId == part.ReceiptId
-                                && c.ArrivedAt == part.First && c.LatestArrivalAt == part.Last).ToArray())
+                                && c.ArrivedAt == part.First && c.LatestArrivalAt == part.Last
+                                && (part.LedgerId == null || part.LedgerId == c.PlacementLedgerId)).ToArray())
                             {
                                 if (take == 0) break;
                                 var amount = Math.Min(take, c.Quantity);

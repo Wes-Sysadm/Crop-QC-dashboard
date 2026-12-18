@@ -50,6 +50,22 @@ public sealed partial class InventoryCommandExecutor
             Require(before!.Blocker == null, "Current inventory is not proven for this run correction.");
         }
         var restored = await ReverseRunAsync(db, factory, c with { Lines = [] }, now, attempt, ct);
+        var replacement = c with { Kind = InventoryCommandKind.Dump };
+        var rebookings = new List<Rebooking>();
+        if (c.Lines.Any(l => l.Packing != null))
+        {
+            // The original fingerprint was checked before exact own-revision restoration.
+            var fresh = await loader.LoadAsync(new(null, [.. c.Lines.Select(x => x.Source.Location.RoomId!.Value).Distinct()]), now, ct);
+            replacement = replacement with
+            {
+                Lines = [.. c.Lines.Select(l =>
+                {
+                    var e = fresh.Positions.Single(x => x.Location.RoomId == l.Source.Location.RoomId && x.Identity.Key == l.Source.Identity.Key);
+                    return l with { Source = l.Source with { ExpectedFingerprint = e.Watermark.Fingerprint, ExpectedVersions = e.Watermark.Versions } };
+                })]
+            };
+            rebookings = await PrepareChronologyAsync(db, factory, replacement, now, attempt, ct);
+        }
         var inputs = new List<(InventoryCommandLine Line, InventoryPositionEvidence Evidence, InventoryAvailabilityResult Result)>();
         foreach (var line in c.Lines)
         {
@@ -68,6 +84,7 @@ public sealed partial class InventoryCommandExecutor
         var run = await db.ActualRuns.SingleAsync(x => x.Id == c.PhysicalParentId, ct);
         var revision = await db.ActualRunRevisions.SingleAsync(x => x.ActualRunId == run.Id && x.IsCurrent, ct);
         var consumed = await ApplyAsync(db, factory, c with { Kind = InventoryCommandKind.Dump }, inputs, now, attempt, ct, run, revision);
+        await CompleteChronologyAsync(db, factory, replacement, rebookings, now, attempt, ct);
         return restored.AddRange(consumed);
     }
 

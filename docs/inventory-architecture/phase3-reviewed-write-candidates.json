@@ -1,5 +1,17 @@
 [
   {
+    "Path": "src/CropQc.Data/Exceptions/ExceptionRecorder.cs",
+    "Classification": "Nonphysical or read-only",
+    "Reason": "Writes only exception parents, links and events. Stage the accounting notification with its command. No inventory mutation or delivery capability.",
+    "Sha256": "8E5A6D44D2B2D47098C4E0F713DB708D83476393735530E6E9C81E84CB471C95"
+  },
+  {
+    "Path": "src/CropQc.Data/Inventory/InventoryCommandChronology.cs",
+    "Classification": "Canonical infrastructure",
+    "Reason": "Private executor participant uses the existing linked run compensation and allocation methods. Recheck stock, original method, reporting locks, final replay and treatment before the sole transaction commits.",
+    "Sha256": "2858EF1876C97377887DD7C5A89FFC6639401F9A52542ECCA88F5CD182614A8D"
+  },
+  {
     "Reason": "Reviewed read-only categories and held quantities derived from funded ledger relationships. Invalid proof blocks readiness; legacy movement allowlist not broadened.",
     "Path": "src/CropQc.Web/Services/InventoryConservationReportService.cs",
     "Classification": "Nonphysical or read-only",
@@ -92,8 +104,8 @@
   {
     "Path": "src/CropQc.Data/Inventory/InventoryCommandExecutor.cs",
     "Classification": "Canonical infrastructure",
-    "Reason": "Keep final source proof in the transaction. Record structured known rejections only after transaction disposal. No retry or physical writer in the recorder.",
-    "Sha256": "A8F1E2C6304B4A8E59F206E8AA0C966FDDC201920504AF740D2964B13CB1DACF"
+    "Reason": "Keep final origin checks. Validate fingerprints before linked accounting compensation and reload inside the same Serializable command. Commit the audit and idempotency key together.",
+    "Sha256": "8243125D999B4F35EDD328E5B6DFCF24A9FE4155684DD61F86DDD41BC25D2551"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryCommandManualStock.cs",
@@ -104,8 +116,8 @@
   {
     "Path": "src/CropQc.Data/Inventory/InventoryCommandOperations.cs",
     "Classification": "Canonical infrastructure",
-    "Reason": "Accept reconciliation payloads only on their dedicated command. Validate physical packing eligibility and exact treatment portions before debiting stock. Reviewed ADR-009 direct and compensating transfer paths. Only direct kinds bypass the old Truck Receipt route prerequisite. Correction validates original ledger and movement links, bounds surviving allocations, records current-time compensation and evidence, and forbids unverified destinations other than the original source. Existing origin, treatment, funding and destination delta checks remain authoritative.",
-    "Sha256": "AB6BB87E65ADD797CCA90AB6A6EDA62184EE406740646532F28D1B8B34C3E9B0"
+    "Reason": "Retain transfer and correction guards and independently check packing portions. Internal accounting replay preserves original facility and operator assignments.",
+    "Sha256": "1E6D1512EBD60B691C7CF45B955E8AC63CB53EE8CE83501279500C57EE9E334E"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryCommandOrasDefinition.cs",
@@ -182,8 +194,8 @@
   {
     "Path": "src/CropQc.Data/Inventory/InventoryCommandRunRevisions.cs",
     "Classification": "Canonical infrastructure",
-    "Reason": "Executor-owned transaction; immutable journal, audited physical effects and proof-based projection lifecycle.",
-    "Sha256": "B2ED5A1CABB747A25A7EC29F639B617F7DE5A1FFA4BB4BB8A407D8FDAEBDFE4C"
+    "Reason": "Restore the exact current revision after validating its preview. Revalidate dependent automatic packing before applying a revised run and independently verify its effects.",
+    "Sha256": "A421DF57F249C3559962A96CBAC1D7BEE22A7503680A10C59341C2BF82F8A130"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryCommandTransitEdits.cs",
@@ -279,13 +291,13 @@
     "Path": "src/CropQc.Shared/Inventory/InventoryAvailabilityResolver.cs",
     "Classification": "Nonphysical or read-only",
     "Reason": "Pure projection adds a verified-origin blocker before computing availability. Does not change authoritative quantity, custody, treatment or physical writing.",
-    "Sha256": "C9EFA2A8D3D1A3EA585407CA1DF528218D288778859FAAEA5CF8BAC7FB969388"
+    "Sha256": "62D686339526E82A8D5099497E6C67BA09815015295906920708EA9DB942838F"
   },
   {
     "Path": "src/CropQc.Shared/Inventory/InventoryEventReplay.cs",
     "Classification": "Nonphysical or read-only",
-    "Reason": "Pure replay retains immutable packing reversals, compensated and closed ledger exclusions, verified facility placement and documented legacy departure membership.",
-    "Sha256": "F3F4FBECC6C383FB4152E6FFFB8FB3E169BCCA7559DE23ECDD9EE4B2F9C96E9D"
+    "Reason": "Pure replay retains placement ledger identity and validates it on labelled packing movements. Earlier unlabelled records keep their original receipt and arrival semantics.",
+    "Sha256": "831C353194DED4865B7874ECBC2B41C263840359D5CB261212FDA4E456707C71"
   },
   {
     "Path": "src/CropQc.Shared/Storage/GoogleDriveStorageService.cs",
@@ -338,8 +350,8 @@
   {
     "Path": "src/CropQc.Web/Services/BinsRunService.Canonical.cs",
     "Classification": "Canonical service adapter",
-    "Reason": "Check origin before packing selection. Keep held quantities visible and validate the submitted fingerprint. No physical writes outside the existing executor.",
-    "Sha256": "974AF4F482CBCF3C52B4AB2734B258A6A7B367FFD314D11B69750AD32797F71A"
+    "Reason": "Keep origin checks and visible historical signatures with zero current quantity. Show committed accounting summary, with no write outside the canonical executor.",
+    "Sha256": "594C580742F244FB357C8F9DF70941ABE5F41A08429EE410C8BBF4B7349814CA"
   },
   {
     "Path": "src/CropQc.Web/Services/BinsRunService.cs",
@@ -674,8 +686,8 @@
   {
     "Path": "src/CropQc.Data/Inventory/InventoryEvidenceLoader.RecordedCustody.cs",
     "Classification": "Nonphysical or read-only",
-    "Reason": "Reviewed read-only legacy closure for movements missing receipt ancestry. Receipt evidence imported only for cohorts proved by full recorded departure and arrival chain.",
-    "Sha256": "B65C9D4F574011DA9A51D176D17459D45F3302605CFD094B885F8C18DE618613"
+    "Reason": "Reviewed read-only legacy closure for movements missing receipt ancestry, including explicitly scoped depleted positions during post-write verification. Receipt evidence imported only for cohorts proved by full recorded departure and arrival chain.",
+    "Sha256": "FBCF6ADE84AB1A7212961F0DE63B8C2D48BFAB89DC96B16D1A5C76071C543754"
   },
   {
     "Path": "src/CropQc.Shared/Inventory/InventoryRecordedCustodyReplay.cs",

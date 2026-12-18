@@ -655,7 +655,7 @@ public sealed class BinsRunController(
             "Create",
             form.Id,
             cancellationToken);
-        TempData[error is null ? "Success" : "Error"] = error ?? "Actual Run recorded and room inventory depleted.";
+        TempData[error is null ? "Success" : "Error"] = error ?? form.AccountingSummary ?? "Actual Run recorded and room inventory depleted.";
         return RedirectToAction(nameof(Index), new { Section = "Actual" });
     }
 

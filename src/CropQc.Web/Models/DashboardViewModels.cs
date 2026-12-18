@@ -956,6 +956,8 @@ public sealed class BinsRunForm
 
 public sealed class ActualRunForm
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? AccountingSummary { get; internal set; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? PreviewAt { get; set; }
     public long? Id { get; set; }

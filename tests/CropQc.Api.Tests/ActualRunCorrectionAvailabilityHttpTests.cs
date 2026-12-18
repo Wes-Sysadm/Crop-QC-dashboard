@@ -191,6 +191,48 @@ public sealed class ActualRunCorrectionAvailabilityHttpTests
     }
 
     [InventoryPostgresFact]
+    public async Task Rendered_backdated_run_allows_revisable_quantity_and_rejects_forged_split()
+    {
+        await using var f = await Fixture.Create(0, receiptAdmin: false);
+        await using var db = f.CreateDbContext();
+        var role = new Role { Name = "Actual Runs", NormalizedName = "ACTUAL RUNS" };
+        foreach (var area in new[] { ApplicationAreas.ActualRuns, ApplicationAreas.BinsRun })
+            role.PageAccesses.Add(new() { AreaKey = area, AccessLevel = "Admin" });
+        db.UserRoles.Add(new() { UserId = 8000, Role = role });
+        await ActualRunPackingTests.Seed(db, chronology: true);
+        await using var host = new RunHost(f.Connection);
+        using var client = host.Client();
+        const string path = "/BinsRun/ActualRuns";
+        async Task<Dictionary<string, string>> Entry(int day, int bins, int latest, int second)
+        {
+            var form = Form(await client.GetStringAsync($"/BinsRun?Section=Actual&WarehouseId=9001&RoomIds=9002&PackingAt=2026-12-{day}T08:00"), path);
+            var row = Assert.Single(Regex.Matches(form, "<tr data-actual-run-row.*?</tr>", RegexOptions.Singleline)
+                .Select(m => m.Value), r => r.Contains("PACK-50002"));
+            Assert.Contains("max=\"44\"", row);
+            var fields = Fields(form);
+            foreach (var field in Fields(row.Replace("disabled", ""), false)) fields[field.Key] = field.Value;
+            var prefix = $"Lines[{fields["Lines.Index"]}].";
+            fields["SalesDeskId"] = (await db.SalesDesks.Where(x => x.IsActive).Select(x => x.Id).FirstAsync()).ToString();
+            fields["RunFacilityWarehouseId"] = "9001";
+            fields[prefix + "BinsRun"] = bins.ToString();
+            fields[prefix + "PackingMode"] = "Automatic";
+            foreach (var app in new[] { 14, 15, 17, 18, 19 })
+                fields[prefix + $"Allocation[u|a:{app}]"] = (app == 19 ? latest : app == 18 ? second : 0).ToString();
+            return fields;
+        }
+        var later = await Entry(17, 19, 19, 0);
+        Assert.Empty(host.Error(await client.PostAsync(path, new FormUrlEncodedContent(later))));
+        var invalid = await Entry(10, 80, 43, 37);
+        Assert.Contains("split changed", host.Error(await client.PostAsync(path, new FormUrlEncodedContent(invalid))));
+        Assert.Single(await db.ActualRuns.ToListAsync());
+        var earlier = await Entry(10, 80, 44, 36);
+        Assert.Empty(host.Error(await client.PostAsync(path, new FormUrlEncodedContent(earlier))));
+        Assert.Equal(2, await db.ActualRuns.CountAsync());
+        Assert.Equal(3, await db.ActualRunRevisions.CountAsync());
+        Assert.Equal(61, await db.RoomInventoryAdjustments.Where(l => l.GrowerLotId == 50002).SumAsync(l => l.ChangeAmount));
+    }
+
+    [InventoryPostgresFact]
     public async Task Rendered_revisions_preserve_methods_until_intentional_changes_and_recheck_time()
     {
         await using var f = await Fixture.Create(0, receiptAdmin: false);

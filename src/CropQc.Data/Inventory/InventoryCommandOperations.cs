@@ -70,7 +70,7 @@ public sealed partial class InventoryCommandExecutor
     }
     private async Task<ImmutableArray<InventoryCommandEffect>> ApplyAsync(CropQcDbContext db, CanonicalProjectionFactory factory,
         InventoryCommand c, List<(InventoryCommandLine Line, InventoryPositionEvidence Evidence, InventoryAvailabilityResult Result)> inputs,
-        DateTimeOffset now, int attempt, CancellationToken ct, ActualRun? existingRun = null, ActualRunRevision? existingRevision = null)
+        DateTimeOffset now, int attempt, CancellationToken ct, ActualRun? existingRun = null, ActualRunRevision? existingRevision = null, bool accountingOnly = false)
     {
         if (c.Kind == InventoryCommandKind.CorrectDirectTransfer) c = c with { EffectiveAt = now };
         if (c.Kind == InventoryCommandKind.Dump)
@@ -135,7 +135,7 @@ public sealed partial class InventoryCommandExecutor
             };
             if (existingRevision == null) db.ActualRunRevisions.Add(revision);
             run.RunAt = c.EffectiveAt;
-            if (c.Run is { } details)
+            if (c.Run is { } details && !accountingOnly)
             {
                 Require(runExpectations != null, "Actual Run expectation writer is not configured.");
                 var facility = await db.Warehouses.SingleOrDefaultAsync(x => x.Id == details.FacilityWarehouseId && x.IsActive, ct);

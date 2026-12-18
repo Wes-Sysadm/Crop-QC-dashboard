@@ -2,7 +2,14 @@ using System.Collections.Immutable;
 
 namespace CropQc.Shared.Inventory;
 
-public sealed record PackingPortion(string Signature, int Quantity, DateTimeOffset? First, DateTimeOffset? Last, long? ReceiptId);
+public sealed record PackingPortion(string Signature, int Quantity, DateTimeOffset? First, DateTimeOffset? Last, long? ReceiptId)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public long? LedgerId { get; init; }
+    public bool Matches(PackingPortion other) => Signature == other.Signature && First == other.First
+        && Last == other.Last && ReceiptId == other.ReceiptId
+        && (LedgerId == null || other.LedgerId == null || LedgerId == other.LedgerId);
+}
 public sealed record PackingSlice(bool Manual, int Requested, ImmutableArray<PackingPortion> Portions)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
@@ -19,11 +26,12 @@ public sealed record PackingPlan(ImmutableArray<PackingTier> Tiers)
     public string? Conflict { get; init; }
     private ImmutableArray<PackingPortion> Current { get; init; } = [];
     public int Limit(PackingPortion part) => Conflict == null ? part.Quantity :
-        Math.Min(part.Quantity, Current.Where(p => p with { Quantity = part.Quantity } == part).Sum(p => p.Quantity));
+        Math.Min(part.Quantity, Current.Where(p => p.Matches(part)).Sum(p => p.Quantity));
 
     // Cut on physical time only after loading and proving the full recorded history.
     // Keep the original recording order inside the cut. A historical claim must
-    // still fit the identical surviving placement, receipt and treatment today.
+    // fit the surviving placement or a supported later Automatic commitment.
+    // The writer must restore and re-prove those commitments before spending.
     public static PackingPlan ForRun(InventoryAvailabilityResult position, DateTimeOffset at,
         ImmutableArray<InventoryTreatmentSlice>? creditedSlices = null,
         ImmutableArray<PackingPortion>? creditedParts = null, ImmutableArray<long>? own = null)
@@ -55,20 +63,38 @@ public sealed record PackingPlan(ImmutableArray<PackingTier> Tiers)
         if (!historical.QuantityConserved || !historical.UnresolvedEvents.IsEmpty
             || historical.Cohorts.Any(c => c.PlacementUnknown || c.LatestArrivalAt > at || c.State == "Unknown"))
             return new([]) { Conflict = $"{detail} {string.Join(" ", historical.UnresolvedEvents)}" };
-        var slices = historical.Cohorts.Select(c => new InventoryTreatmentSlice(c.Signature, c.State, c.Quantity,
-            InventoryConfidence.Proven, [], c.ApplicationIds, []));
-        return Build(slices, historical.Cohorts.Select(c => new PackingPortion(c.Signature, c.Quantity,
-            c.ArrivedAt, c.LatestArrivalAt, c.ReceiptId))) with
-        { Current = parts, Conflict = detail };
+        var flexible = later.Where(IsAutomatic).SelectMany(l => l.Packing!.Portions);
+        var supported = parts.AddRange(flexible);
+        var historicalParts = historical.Cohorts.Select(c => new PackingPortion(c.Signature, c.Quantity,
+            c.ArrivedAt, c.LatestArrivalAt, c.ReceiptId)
+        { LedgerId = c.PlacementLedgerId }).ToArray();
+        // Reserve exact protected portions, never the entire treatment group.
+        foreach (var reserved in later.Where(l => l.ActivePacking && !IsAutomatic(l) && l.Packing != null)
+            .SelectMany(l => l.Packing!.Portions))
+        {
+            var matches = historicalParts.Where(p => p.Matches(reserved)).ToArray();
+            if (matches.Length != 1 || matches[0].Quantity < reserved.Quantity) continue;
+            var index = Array.IndexOf(historicalParts, matches[0]);
+            historicalParts[index] = matches[0] with { Quantity = matches[0].Quantity - reserved.Quantity };
+        }
+        var free = historicalParts.Where(p => p.Quantity > 0).ToArray();
+        return Build(free.Select(p => new InventoryTreatmentSlice(p.Signature, "", p.Quantity,
+            InventoryConfidence.Proven, [], [], [])), free) with
+        { Current = supported, Conflict = detail };
     }
 
+    public static bool IsAutomatic(InventoryLedgerEvidence l) => l.Kind == "BinsRun" && l.ActivePacking
+        && !l.VoidedRunLeg && l.Packing is { Manual: false, Explicit: false } saved
+        && !saved.Portions.IsDefaultOrEmpty && saved.Portions.All(p => p.Quantity > 0 && p.First != null && p.Last != null)
+        && saved.Portions.Sum(p => (long)p.Quantity) == -l.Quantity;
+
     // Overlapping surviving arrival ranges form a single unordered tier.
-    // No database ID, audit clock or treatment date breaks a physical tie.
+    // Only identical instants may be split by the approved accounting keys.
     public static PackingPlan Build(IEnumerable<InventoryTreatmentSlice> slices, IEnumerable<PackingPortion> placements)
     {
         var available = slices.Where(s => s.Quantity > 0 && s.Confidence == InventoryConfidence.Proven)
             .GroupBy(s => s.Signature).ToDictionary(g => g.Key, g => g.Sum(s => s.Quantity));
-        var parts = placements.GroupBy(p => (p.Signature, p.First, p.Last, p.ReceiptId))
+        var parts = placements.GroupBy(p => (p.Signature, p.First, p.Last, p.ReceiptId, p.LedgerId))
             .Select(g => g.First() with { Quantity = g.Sum(p => p.Quantity) }).ToArray();
         if (parts.Any(p => !available.ContainsKey(p.Signature) || p.First == null || p.Last == null)
             || available.Any(g => parts.Where(p => p.Signature == g.Key).Sum(p => p.Quantity) != g.Value))
@@ -88,7 +114,26 @@ public sealed record PackingPlan(ImmutableArray<PackingTier> Tiers)
             if (first == null || part.First < first) first = part.First;
         }
         if (current.Count > 0) tiers.Add(new([.. current]));
-        return new(tiers.ToImmutable());
+        // Only exact physical ties qualify. A range is not an instant.
+        var ordered = ImmutableArray.CreateBuilder<PackingTier>();
+        foreach (var tier in tiers)
+        {
+            var members = tier.Portions;
+            if (members.Length < 2 || members.Any(p => p.First != p.Last || p.First != members[0].First))
+            {
+                ordered.Add(tier);
+                continue;
+            }
+            var receipts = members.All(p => p.ReceiptId.HasValue);
+            if (!receipts && members.Any(p => !p.LedgerId.HasValue))
+            {
+                ordered.Add(tier);
+                continue;
+            }
+            foreach (var group in members.GroupBy(p => receipts ? p.ReceiptId : p.LedgerId).OrderBy(g => g.Key))
+                ordered.Add(new([.. group]));
+        }
+        return new(ordered.ToImmutable());
     }
 
     public string? Allocate(int requested, IReadOnlyDictionary<string, int>? manual, out PackingPortion[] result)
@@ -107,6 +152,7 @@ public sealed record PackingPlan(ImmutableArray<PackingTier> Tiers)
         {
             if (remaining == 0) break;
             var groups = tier.Portions.GroupBy(p => p.Signature).ToArray();
+            if (manual == null && tier.Portions.Any(p => p.First == null || p.Last == null)) return Unordered;
             if (manual == null && groups.Length > 1 && remaining < tier.Portions.Sum(p => p.Quantity)) return Unordered;
             foreach (var group in groups)
             {
