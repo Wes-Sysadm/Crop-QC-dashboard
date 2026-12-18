@@ -12,6 +12,8 @@ internal sealed record OriginFailure(string Code, string Detail, long? LedgerId 
     public IReadOnlyList<AffectedRecord> Records { get; init; } = [];
 }
 
+internal sealed class OriginEvidenceLimitException(string message) : InvalidOperationException(message);
+
 /// <summary>Read-only validation of the single origin/custody chain before a
 /// command consumes inventory. Neither projection counts nor treatment labels
 /// can replace an authorized origin or the debit funding a custody credit.</summary>
@@ -24,10 +26,43 @@ internal static class InventoryOriginGuard
     internal static async Task<Dictionary<InventoryPositionEvidence, OriginFailure>> InspectAsync(CropQcDbContext db,
         IEnumerable<InventoryPositionEvidence> sources, DateTimeOffset asOf, CancellationToken ct, bool includeEmptyHistory = false)
     {
+        var selected = sources.Where(x => x.AuthoritativeQuantity > 0 || includeEmptyHistory && !x.Ledger.IsDefaultOrEmpty)
+            .Distinct().ToArray();
         var issues = new Dictionary<InventoryPositionEvidence, OriginFailure>();
-        var selected = sources.Where(x => x.AuthoritativeQuantity > 0 || includeEmptyHistory && !x.Ledger.IsDefaultOrEmpty).ToArray();
+        if (selected.Length > 0) await InspectRange(selected);
+        return issues;
+
+        // The normal path still loads one graph. On a limit, discard the incomplete
+        // graph and retry smaller sets of roots against the same snapshot. Never
+        // split a position's dependencies, reuse partial proof or reset a traversal.
+        async Task InspectRange(InventoryPositionEvidence[] roots)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                foreach (var issue in await InspectBatchAsync(db, roots, asOf, ct))
+                    issues.Add(issue.Key, issue.Value);
+                return;
+            }
+            catch (OriginEvidenceLimitException limit)
+            {
+                if (roots.Length == 1)
+                {
+                    issues.Add(roots[0], new("OriginBound", limit.Message));
+                    return;
+                }
+            }
+            var middle = roots.Length / 2;
+            await InspectRange(roots[..middle]);
+            await InspectRange(roots[middle..]);
+        }
+    }
+
+    private static async Task<Dictionary<InventoryPositionEvidence, OriginFailure>> InspectBatchAsync(
+        CropQcDbContext db, InventoryPositionEvidence[] selected, DateTimeOffset asOf, CancellationToken ct)
+    {
+        var issues = new Dictionary<InventoryPositionEvidence, OriginFailure>();
         var initialIds = selected.SelectMany(x => x.Ledger).Select(x => x.Id).Distinct().ToArray();
-        if (selected.Length == 0) return issues;
         var all = (await Read(db.RoomInventoryAdjustments.AsNoTracking().Where(x => initialIds.Contains(x.Id)), ct)).ToDictionary(x => x.Id);
         var legacyReconciliations = await Read(db.InventoryIdentityCorrections.AsNoTracking().Where(x => x.IsActive && x.IsComplete
             && x.SourceGrowerLotId == null && x.CorrectedReceiptId == null && x.CreatedAt <= asOf), ct);
@@ -35,7 +70,7 @@ internal static class InventoryOriginGuard
             .Where(x => x.Scope != null).ToArray();
         for (var depth = 0; ; depth++)
         {
-            if (depth == 32) return Bound("Inventory origin chain exceeds the supported 32-step evidence bound.");
+            if (depth == 32) throw new OriginEvidenceLimitException("Inventory origin chain exceeds the supported 32-step evidence bound.");
             var growers = all.Values.Select(x => x.GrowerLotId ?? -1).Where(x => x != -1).Distinct().ToArray();
             var receipts = all.Values.Select(x => x.ReceiptId ?? -1).Where(x => x != -1).Distinct().ToArray();
             var transfers = all.Values.Select(x => x.RoomTransferId ?? -1).Where(x => x != -1).Distinct().ToArray();
@@ -65,7 +100,7 @@ internal static class InventoryOriginGuard
                     && legacyProfiles.Contains(x.FruitProfileId ?? -1) && legacyLots.Contains(x.LotNumber.Trim().ToUpper()))), ct);
             var changed = false;
             foreach (var row in expanded) changed |= all.TryAdd(row.Id, row);
-            if (all.Count > InventoryEvidenceLoader.MaximumEvidenceRowsPerTable) return Bound("Inventory origin evidence exceeds the safe row bound.");
+            if (all.Count > InventoryEvidenceLoader.MaximumEvidenceRowsPerTable) throw new OriginEvidenceLimitException("Inventory origin evidence exceeds the safe row bound.");
             if (!changed) break;
         }
         var receiptIds = all.Values.Where(x => x.ReceiptId != null).Select(x => x.ReceiptId!.Value)
@@ -136,9 +171,6 @@ internal static class InventoryOriginGuard
             if (failure != null) issues[position] = failure;
         }
         return issues;
-
-        Dictionary<InventoryPositionEvidence, OriginFailure> Bound(string detail) =>
-            selected.Distinct().ToDictionary(p => p, _ => new OriginFailure("OriginBound", detail));
 
         bool Validate(RoomInventoryAdjustment row)
         {
@@ -392,7 +424,7 @@ internal static class InventoryOriginGuard
     private static async Task<List<T>> Read<T>(IQueryable<T> query, CancellationToken ct)
     {
         var rows = await query.Take(InventoryEvidenceLoader.MaximumEvidenceRowsPerTable + 1).ToListAsync(ct);
-        if (rows.Count > InventoryEvidenceLoader.MaximumEvidenceRowsPerTable) throw new InvalidOperationException("Origin evidence exceeds the safe row bound.");
+        if (rows.Count > InventoryEvidenceLoader.MaximumEvidenceRowsPerTable) throw new OriginEvidenceLimitException("Origin evidence exceeds the safe row bound.");
         return rows;
     }
 }

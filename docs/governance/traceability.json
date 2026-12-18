@@ -1271,6 +1271,12 @@
           "member": "Actual_run_shows_the_held_balance_and_keeps_other_lots_selectable",
           "kind": "postgres",
           "required": true
+        },
+        {
+          "type": "CropQc.Api.Tests.OriginBoundIsolationTests",
+          "member": "Oversized_shared_history_holds_only_dependent_sources_and_mixed_commands_are_atomic",
+          "kind": "postgres",
+          "required": true
         }
       ],
       "gap": "First increment covers Actual Run origin checks and selected source rejections. PRs 2–6 own remaining detectors, repair, retry, scoped resolution, notifications, scheduling, independent monitoring and activation. No production enablement."

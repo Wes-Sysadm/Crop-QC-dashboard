@@ -68,8 +68,8 @@
   {
     "Path": "src/CropQc.Data/Inventory/CanonicalIdentityMap.cs",
     "Classification": "Nonphysical or read-only",
-    "Reason": "Read-only identity overlay. Optional recorded-time cutoff is used only by historical restoration readiness; existing current-writer calls retain their behavior. No SaveChanges or physical capability.",
-    "Sha256": "3B496DD1017672EB251DB2F9D456D75FB3B8E2F7D410801C111FB1C7C701FD65"
+    "Reason": "Read-only identity overlay. Optional recorded-time cutoff is used only by historical restoration readiness; existing current-writer calls retain their behavior. No SaveChanges or physical capability. The same row cap now raises a typed limit exception for isolated origin rechecks. No change to identity resolution or writes.",
+    "Sha256": "A61FE94E2E3399BFBC2451A15C2DC96B57F5B6AB644C87F7ED8A9D656EF637A8"
   },
   {
     "Path": "src/CropQc.Data/Inventory/CanonicalProjectionFactory.cs",
@@ -212,8 +212,8 @@
   {
     "Path": "src/CropQc.Data/Inventory/InventoryOriginGuard.cs",
     "Classification": "Nonphysical or read-only",
-    "Reason": "Read-only validation shared with packing preview. Retain historical custody and compensation checks. Require an audited initial increase and a separately funded, paired transfer before permitting intervening withdrawal evidence.",
-    "Sha256": "57844C5035ADF01B2FA56FC1FA581B7EB64479A25C5CCBFEA92AB6C31F3691C3"
+    "Reason": "Read-only validation shared with packing preview. Retain historical custody and compensation checks. Require an audited initial increase and a separately funded, paired transfer before permitting intervening withdrawal evidence. Retry only failed bounded batches as smaller sets of whole positions under unchanged limits. No partial graph grants eligibility.",
+    "Sha256": "E70AEB198216761D0EE6D8C96AE694ED49B9FDEB65644BCB599C141FE1C439CE"
   },
   {
     "Path": "src/CropQc.Data/Inventory/InventoryReceiptAvailability.cs",
